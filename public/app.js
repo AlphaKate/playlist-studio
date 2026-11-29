@@ -27,6 +27,7 @@ const state = {
 const els = {
   statusPill: document.getElementById('spotifyStatusPill'),
   statusText: document.getElementById('spotifyStatusText'),
+  quickConnectBtn: document.getElementById('quickConnectBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   closeSettingsBtn: document.getElementById('closeSettingsBtn'),
   settingsModal: document.getElementById('settingsModal'),
@@ -169,11 +170,13 @@ async function refreshAuthStatus() {
     els.statusPill.classList.remove('disconnected');
     els.statusPill.classList.add('connected');
     els.statusText.textContent = `מחובר: ${user.display_name || user.id}`;
+    els.quickConnectBtn.classList.add('hidden');
     els.disconnectWrap.classList.remove('hidden');
   } else {
     els.statusPill.classList.remove('connected');
     els.statusPill.classList.add('disconnected');
     els.statusText.textContent = 'לא מחובר ל-Spotify';
+    els.quickConnectBtn.classList.remove('hidden');
     els.disconnectWrap.classList.add('hidden');
   }
 }
@@ -456,6 +459,14 @@ function setupEventListeners() {
   els.imageDropZone.addEventListener('drop', (e) => {
     e.preventDefault();
     handleImageFile(e.dataTransfer?.files?.[0]);
+  });
+
+  els.quickConnectBtn.addEventListener('click', async () => {
+    try {
+      await startSpotifyAuth(getStoredClientId());
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   els.openSettingsBtn.addEventListener('click', openSettingsModal);

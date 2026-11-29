@@ -10,6 +10,8 @@ const STORAGE_KEYS = {
   expiresAt: 'ps_spotify_expires_at',
 };
 
+const DEFAULT_CLIENT_ID = '48082de665be45b4b44ddf567aa400cb';
+
 export function getRedirectUri() {
   const path = window.location.pathname.endsWith('/')
     ? window.location.pathname
@@ -18,7 +20,7 @@ export function getRedirectUri() {
 }
 
 export function getStoredClientId() {
-  return localStorage.getItem(STORAGE_KEYS.clientId) || '';
+  return localStorage.getItem(STORAGE_KEYS.clientId) || DEFAULT_CLIENT_ID;
 }
 
 export function saveClientId(clientId) {
