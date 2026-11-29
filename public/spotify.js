@@ -177,9 +177,15 @@ async function spotifyFetch(endpoint, options = {}) {
   });
 
   if (res.status === 204) return null;
-  const data = await res.json();
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Spotify API Error (${res.status})`);
+    throw new Error(`${data?.error?.message || res.statusText || 'Spotify API Error'} (${res.status} ${endpoint})`);
   }
   return data;
 }
@@ -195,14 +201,18 @@ export async function getCurrentUser() {
 }
 
 export async function searchArtistTopTracks(artistName, limit = 1) {
-  const q = encodeURIComponent(artistName);
-  const searchRes = await spotifyFetch(`/search?q=${q}&type=artist&limit=1`);
-  const artist = searchRes?.artists?.items?.[0];
-  if (!artist) return [];
+  const capped = Math.min(Math.max(limit, 1), 10);
+  const exactQ = encodeURIComponent(`artist:"${artistName}"`);
+  let res = await spotifyFetch(`/search?q=${exactQ}&type=track&limit=${capped}`);
+  let items = res?.tracks?.items || [];
 
-  const topRes = await spotifyFetch(`/artists/${artist.id}/top-tracks`);
-  const tracks = topRes?.tracks || [];
-  return tracks.slice(0, limit).map(mapSpotifyTrack);
+  if (items.length === 0) {
+    const fallbackQ = encodeURIComponent(artistName);
+    res = await spotifyFetch(`/search?q=${fallbackQ}&type=track&limit=${capped}`);
+    items = res?.tracks?.items || [];
+  }
+
+  return items.slice(0, capped).map(mapSpotifyTrack);
 }
 
 export async function searchSingleTrack(artist, title) {
@@ -221,14 +231,23 @@ export async function searchSingleTrack(artist, title) {
 }
 
 export async function searchTracksByTopic(topic, limit = 10) {
+  const target = Math.min(Math.max(limit, 1), 30);
   const q = encodeURIComponent(topic);
-  const res = await spotifyFetch(`/search?q=${q}&type=track&limit=${Math.min(limit, 25)}`);
-  return (res?.tracks?.items || []).map(mapSpotifyTrack);
+  const results = [];
+
+  while (results.length < target) {
+    const batchLimit = Math.min(target - results.length, 10);
+    const res = await spotifyFetch(`/search?q=${q}&type=track&limit=${batchLimit}&offset=${results.length}`);
+    const items = res?.tracks?.items || [];
+    if (items.length === 0) break;
+    results.push(...items.map(mapSpotifyTrack));
+  }
+
+  return results.slice(0, target);
 }
 
 export async function createPlaylistWithTracks(name, description, trackUris) {
-  const user = await spotifyFetch('/me');
-  const playlist = await spotifyFetch(`/users/${user.id}/playlists`, {
+  const playlist = await spotifyFetch('/me/playlists', {
     method: 'POST',
     body: JSON.stringify({
       name: name || 'My Playlist',
@@ -239,7 +258,7 @@ export async function createPlaylistWithTracks(name, description, trackUris) {
 
   for (let i = 0; i < trackUris.length; i += 100) {
     const chunk = trackUris.slice(i, i + 100);
-    await spotifyFetch(`/playlists/${playlist.id}/tracks`, {
+    await spotifyFetch(`/playlists/${playlist.id}/items`, {
       method: 'POST',
       body: JSON.stringify({ uris: chunk }),
     });
