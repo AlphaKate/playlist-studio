@@ -394,6 +394,17 @@ textarea {
   color: var(--danger);
 }
 
+.btn-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+}
+
 .btn-sm {
   padding: 6px 10px;
   font-size: 0.8rem;
@@ -718,4 +729,140 @@ code {
 
 .hidden {
   display: none !important;
+}
+
+.disconnect-wrap {
+  margin-top: 10px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  color: #dce3ec;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--spotify);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.privacy-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.site-footer {
+  position: relative;
+  z-index: 2;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 8px 24px 32px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.footer-link-btn,
+.footer-link {
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  text-decoration: none;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+}
+
+.footer-link-btn:hover,
+.footer-link:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.footer-note {
+  margin: 0;
+  opacity: 0.8;
+}
+
+.legal-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.legal-tab {
+  flex: 1;
+  min-width: 100px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.legal-tab.active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.legal-section {
+  display: none;
+}
+
+.legal-section.active {
+  display: block;
+}
+
+.legal-section h3 {
+  margin: 0 0 10px;
+  font-size: 1.02rem;
+}
+
+.legal-list {
+  margin: 0;
+  padding-right: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: #d0d8e3;
+}
+
+.legal-list a {
+  color: var(--spotify);
 }

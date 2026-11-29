@@ -3,11 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://*.scdn.co https://*.spotifycdn.com data: blob:; connect-src 'self' https://accounts.spotify.com https://api.spotify.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+  />
   <title>Playlist Studio | יוצר פלייליסטים חכם ל-Spotify</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -165,6 +170,18 @@
     </section>
   </main>
 
+  <footer class="site-footer">
+    <div class="footer-links">
+      <button class="footer-link-btn" type="button" data-legal-tab="privacy">🔒 מדיניות פרטיות</button>
+      <button class="footer-link-btn" type="button" data-legal-tab="terms">⚖️ תנאי שימוש וזכויות יוצרים</button>
+      <button class="footer-link-btn" type="button" data-legal-tab="security">🛡️ אבטחה וקוד פתוח (MIT)</button>
+      <a class="footer-link" href="https://github.com/AlphaKate/playlist-studio" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+    </div>
+    <p class="footer-note">
+      פרויקט קוד פתוח עצמאי (MIT). אינו קשור או מאושר ע"י Spotify AB או Google LLC.
+    </p>
+  </footer>
+
   <!-- Settings / Auth Modal -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
@@ -195,7 +212,7 @@
             <input id="spotifyClientIdInput" type="text" placeholder="הדביקי כאן Spotify Client ID..." dir="ltr" />
             <button id="connectSpotifyBtn" class="btn btn-spotify" type="button">התחבר ל-Spotify</button>
           </div>
-          <div id="disconnectWrap" class="hidden" style="margin-top: 10px;">
+          <div id="disconnectWrap" class="disconnect-wrap hidden">
             <button id="disconnectSpotifyBtn" class="btn btn-ghost" type="button">התנתק מהחשבון הנוכחי</button>
           </div>
         </div>
@@ -207,10 +224,83 @@
           <p class="modal-text">
             נשמר מקומית בדפדפן שלך בלבד. מאפשר להעלות תמונה (כמו צילום מסך מאינסטגרם) או לכתוב בקשה חופשית ולקבל המלצות מדויקות.
           </p>
+          <p class="modal-text">
+            המלצת אבטחה: הגבילי את מפתח ה-API ב-Google Cloud / AI Studio לדומיין זה בלבד (HTTP referrer restriction).
+          </p>
           <div class="input-row">
             <input id="geminiKeyInput" type="password" placeholder="AIza..." dir="ltr" />
             <button id="saveGeminiBtn" class="btn btn-secondary" type="button">שמור מפתח</button>
           </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h3>3. פרטיות ואבטחה (Privacy &amp; Security)</h3>
+          <label class="toggle-row" for="privatePlaylistToggle">
+            <input id="privatePlaylistToggle" type="checkbox" checked />
+            <span>צור פלייליסטים כפרטיים כברירת מחדל (מומלץ)</span>
+          </label>
+          <label class="toggle-row" for="sessionOnlyToggle">
+            <input id="sessionOnlyToggle" type="checkbox" />
+            <span>שמור אסימונים ומפתחות לסשן הנוכחי בלבד (נמחק בסגירת הדפדפן)</span>
+          </label>
+          <div class="privacy-actions">
+            <button id="wipeAllDataBtn" class="btn btn-danger btn-sm" type="button">
+              🗑️ מחק את כל הנתונים המקומיים מהדפדפן
+            </button>
+            <a class="btn btn-secondary btn-sm" href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener noreferrer">
+              ביטול גישה בחשבון Spotify ↗
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal / Privacy / Open Source Modal -->
+  <div id="legalModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="legalModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="legalModalTitle">מידע משפטי, פרטיות וקוד פתוח</h2>
+        <button id="closeLegalBtn" class="btn-icon" type="button" aria-label="סגור">✕</button>
+      </div>
+
+      <div class="legal-tabs" role="tablist">
+        <button class="legal-tab active" type="button" data-legal-panel="privacy" role="tab">🔒 פרטיות</button>
+        <button class="legal-tab" type="button" data-legal-panel="terms" role="tab">⚖️ תנאים וזכויות</button>
+        <button class="legal-tab" type="button" data-legal-panel="security" role="tab">🛡️ אבטחה ו-MIT</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="legal-panel-privacy" class="legal-section active">
+          <h3>מדיניות פרטיות</h3>
+          <ul class="legal-list">
+            <li><strong>אפס שרתים ואפס מעקב:</strong> האפליקציה פועלת במלואה בדפדפן (Client-Side) ואינה שולחת מידע אישי, היסטוריית האזנה או תמונות לשרת של מפתחת האפליקציה. אין שימוש בעוגיות מעקב או כלי אנליטיקה.</li>
+            <li><strong>אחסון מקומי בדפדפן:</strong> העדפות ואסימוני גישה נשמרים רק בדפדפן שלך תחת מפתחות <code>ps_*</code>. ניתן לעבור בהגדרות למצב <code>sessionStorage</code> (סשן בלבד) או למחוק את כל הנתונים בלחיצה אחת.</li>
+            <li><strong>שירותי צד שלישי:</strong> תקשורת מול <strong>Spotify AB</strong> (התחברות, חיפוש שירים, יצירת פלייליסטים) מתבצעת רק ביוזמתך. תקשורת מול <strong>Google Gemini API</strong> מתבצעת רק אם הזנת מפתח API משלך ולחצת על יצירה חכמה. גופנים נטענים מ-Google Fonts.</li>
+            <li><strong>שליטה מלאה:</strong> ניתן לבטל את הרשאות הגישה ל-Spotify בכל עת דרך <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener noreferrer">הגדרות האפליקציות ב-Spotify</a>.</li>
+          </ul>
+        </div>
+
+        <div id="legal-panel-terms" class="legal-section">
+          <h3>תנאי שימוש, סימני מסחר וזכויות יוצרים</h3>
+          <ul class="legal-list">
+            <li><strong>ללא שיוך מסחרי:</strong> פרויקט זה הוא כלי קוד פתוח עצמאי ואינו קשור, ממומן או מאושר ע"י <strong>Spotify AB</strong> או <strong>Google LLC</strong>. כל השמות, הלוגואים וסימני המסחר שייכים לבעליהם החוקיים.</li>
+            <li><strong>זכויות יוצרים על מוזיקה:</strong> האפליקציה אינה מאחסנת, מעתיקה, מורידה או מזרימה קובצי שמע מוגנים בזכויות יוצרים — היא שולפת מטא-דאטה וקישורים רשמיים דרך ה-API של Spotify ויוצרת פלייליסט בחשבון המורשה שלך בלבד.</li>
+            <li><strong>העלאת תמונות וטקסט:</strong> השימוש בתמונות, רשימות ופרומפטים באחריות המשתמש/ת בלבד, ובכפוף לתנאי השימוש של Spotify ושל Google.</li>
+            <li><strong>היעדר אחריות (AS IS):</strong> התוכנה מסופקת "כמות שהיא" (AS IS) ללא אחריות מכל סוג לפי רישיון ה-MIT.</li>
+          </ul>
+        </div>
+
+        <div id="legal-panel-security" class="legal-section">
+          <h3>אבטחת מידע וקוד פתוח</h3>
+          <ul class="legal-list">
+            <li><strong>OAuth 2.0 PKCE (S256) + אימות CSRF:</strong> ההתחברות ל-Spotify מתבצעת ללא <code>client_secret</code>, עם SHA-256 Code Challenge ופרמטר <code>state</code> חד-פעמי שנבדק בחזרה מהאימות.</li>
+            <li><strong>מדיניות אבטחת תוכן (CSP) מחמירה:</strong> חסימת סקריפטים מוטבעים (<code>unsafe-inline</code>), הגבלת דומיינים מורשים, והגדרת <code>Referrer-Policy: no-referrer</code> למניעת דליפת קודי אימות.</li>
+            <li><strong>הגנת קלט וייצוא:</strong> מניעת XSS בפלייליסט, בדיקת תקינות כתובות URL חיצוניות, נטרול הזרקת נוסחאות בקובצי CSV, ומגבלת גודל קובץ של 5MB לתמונות.</li>
+            <li><strong>קוד פתוח (MIT):</strong> כל קוד המקור, <code>LICENSE</code>, <code>PRIVACY.md</code> ו-<code>SECURITY.md</code> זמינים לעיון ודיווח ליקויי אבטחה ב-<a href="https://github.com/AlphaKate/playlist-studio" target="_blank" rel="noopener noreferrer">מאגר ה-GitHub הרשמי</a>.</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -218,6 +308,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

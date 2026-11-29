@@ -9,13 +9,20 @@ import {
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
-} from './spotify.js?v=4';
+} from './spotify.js?v=5';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=4';
-import { PRESETS, parseTextInput } from './presets.js?v=4';
+} from './ai.js?v=5';
+import { PRESETS, parseTextInput } from './presets.js?v=5';
+import {
+  getPlaylistPrivateDefault,
+  getStorageMode,
+  setPlaylistPrivateDefault,
+  setStorageMode,
+  wipeAllAppData,
+} from './privacy.js?v=5';
 
 const state = {
   tracks: [],
@@ -39,6 +46,15 @@ const els = {
   disconnectSpotifyBtn: document.getElementById('disconnectSpotifyBtn'),
   geminiKeyInput: document.getElementById('geminiKeyInput'),
   saveGeminiBtn: document.getElementById('saveGeminiBtn'),
+  privatePlaylistToggle: document.getElementById('privatePlaylistToggle'),
+  sessionOnlyToggle: document.getElementById('sessionOnlyToggle'),
+  wipeAllDataBtn: document.getElementById('wipeAllDataBtn'),
+
+  legalModal: document.getElementById('legalModal'),
+  closeLegalBtn: document.getElementById('closeLegalBtn'),
+  legalTabs: document.querySelectorAll('.legal-tab'),
+  legalSections: document.querySelectorAll('.legal-section'),
+  footerLegalBtns: document.querySelectorAll('[data-legal-tab]'),
 
   tabs: document.querySelectorAll('.tab'),
   tabContents: document.querySelectorAll('.tab-content'),
@@ -97,6 +113,19 @@ function buildSpotifySearchUrl(artist, title) {
   return `https://open.spotify.com/search/${encodeURIComponent(query)}`;
 }
 
+function sanitizeExternalUrl(url, allowedPrefix, fallback = '') {
+  if (typeof url !== 'string') return fallback;
+  const trimmed = url.trim();
+  if (trimmed.startsWith(allowedPrefix)) return trimmed;
+  return fallback;
+}
+
+function csvSafeCell(val) {
+  const str = String(val ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
 function renderTracks() {
   els.trackCountBadge.textContent = String(state.tracks.length);
 
@@ -112,9 +141,12 @@ function renderTracks() {
 
   els.tracksList.innerHTML = state.tracks
     .map((track, idx) => {
-      const linkUrl = track.spotifyUrl || buildSpotifySearchUrl(track.artist, track.title);
-      const artHtml = track.albumArt
-        ? `<img class="track-art" src="${escapeHtml(track.albumArt)}" alt="" />`
+      const linkUrl =
+        sanitizeExternalUrl(track.spotifyUrl, 'https://open.spotify.com/') ||
+        buildSpotifySearchUrl(track.artist, track.title);
+      const safeArt = sanitizeExternalUrl(track.albumArt, 'https://');
+      const artHtml = safeArt
+        ? `<img class="track-art" src="${escapeHtml(safeArt)}" alt="" />`
         : `<div class="track-art">🎵</div>`;
 
       return `
@@ -322,10 +354,15 @@ async function handleCreateInSpotify() {
     const playlist = await createPlaylistWithTracks(
       els.playlistTitle.value.trim(),
       els.playlistDesc.value.trim(),
-      uris
+      uris,
+      { isPublic: !getPlaylistPrivateDefault() }
     );
 
-    const url = playlist?.external_urls?.spotify || 'https://open.spotify.com';
+    const url = sanitizeExternalUrl(
+      playlist?.external_urls?.spotify,
+      'https://open.spotify.com/',
+      'https://open.spotify.com'
+    );
     els.createdPlaylistLink.href = url;
     els.createdResultBanner.classList.remove('hidden');
     showToast(`הפלייליסט "${playlist.name}" נוצר בהצלחה!`);
@@ -337,8 +374,14 @@ async function handleCreateInSpotify() {
   }
 }
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
 function handleImageFile(file) {
   if (!file || !file.type.startsWith('image/')) return;
+  if (file.size > MAX_IMAGE_BYTES) {
+    showToast('התמונה גדולה מדי (מקסימום 5MB)');
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     const dataUrl = String(reader.result);
@@ -367,11 +410,27 @@ function openSettingsModal() {
   els.redirectUriDisplay.textContent = getRedirectUri();
   els.spotifyClientIdInput.value = getStoredClientId();
   els.geminiKeyInput.value = getStoredGeminiKey();
+  els.privatePlaylistToggle.checked = getPlaylistPrivateDefault();
+  els.sessionOnlyToggle.checked = getStorageMode() === 'session';
   els.settingsModal.classList.remove('hidden');
 }
 
 function closeSettingsModal() {
   els.settingsModal.classList.add('hidden');
+}
+
+function switchLegalTab(tabName) {
+  els.legalTabs.forEach((t) => t.classList.toggle('active', t.dataset.legalPanel === tabName));
+  els.legalSections.forEach((s) => s.classList.toggle('active', s.id === `legal-panel-${tabName}`));
+}
+
+function openLegalModal(tabName = 'privacy') {
+  switchLegalTab(tabName);
+  els.legalModal.classList.remove('hidden');
+}
+
+function closeLegalModal() {
+  els.legalModal.classList.add('hidden');
 }
 
 function setupEventListeners() {
@@ -433,17 +492,18 @@ function setupEventListeners() {
     if (state.tracks.length === 0) return;
     const rows = [['Artist', 'Title', 'Spotify URL']];
     state.tracks.forEach((t) => {
-      rows.push([
-        `"${(t.artist || '').replace(/"/g, '""')}"`,
-        `"${(t.title || '').replace(/"/g, '""')}"`,
-        `"${t.spotifyUrl || buildSpotifySearchUrl(t.artist, t.title)}"`,
-      ]);
+      const safeUrl =
+        sanitizeExternalUrl(t.spotifyUrl, 'https://open.spotify.com/') ||
+        buildSpotifySearchUrl(t.artist, t.title);
+      rows.push([csvSafeCell(t.artist), csvSafeCell(t.title), csvSafeCell(safeUrl)]);
     });
     const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = objectUrl;
     a.download = `${(els.playlistTitle.value || 'playlist').replace(/[^\w\s-]/g, '')}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   });
 
   els.clearListBtn.addEventListener('click', () => {
@@ -496,7 +556,56 @@ function setupEventListeners() {
 
   els.saveGeminiBtn.addEventListener('click', () => {
     saveGeminiKey(els.geminiKeyInput.value);
-    showToast('מפתח Gemini נשמר מקומית');
+    showToast(els.geminiKeyInput.value.trim() ? 'מפתח Gemini נשמר מקומית' : 'מפתח Gemini הוסר');
+  });
+
+  els.privatePlaylistToggle.addEventListener('change', () => {
+    setPlaylistPrivateDefault(els.privatePlaylistToggle.checked);
+    showToast(
+      els.privatePlaylistToggle.checked
+        ? 'פלייליסטים חדשים ייווצרו כפרטיים'
+        : 'פלייליסטים חדשים ייווצרו כציבוריים'
+    );
+  });
+
+  els.sessionOnlyToggle.addEventListener('change', () => {
+    const mode = els.sessionOnlyToggle.checked ? 'session' : 'local';
+    setStorageMode(mode);
+    showToast(
+      mode === 'session'
+        ? 'מצב פרטיות: נתוני ההתחברות יימחקו בסגירת הדפדפן'
+        : 'מצב שמירה מקומית פעיל'
+    );
+  });
+
+  els.wipeAllDataBtn.addEventListener('click', async () => {
+    wipeAllAppData();
+    els.spotifyClientIdInput.value = getStoredClientId();
+    els.geminiKeyInput.value = '';
+    els.privatePlaylistToggle.checked = getPlaylistPrivateDefault();
+    els.sessionOnlyToggle.checked = getStorageMode() === 'session';
+    await refreshAuthStatus();
+    showToast('כל הנתונים המקומיים והאסימונים נמחקו מהדפדפן');
+  });
+
+  els.footerLegalBtns.forEach((btn) => {
+    btn.addEventListener('click', () => openLegalModal(btn.dataset.legalTab));
+  });
+
+  els.legalTabs.forEach((tab) => {
+    tab.addEventListener('click', () => switchLegalTab(tab.dataset.legalPanel));
+  });
+
+  els.closeLegalBtn.addEventListener('click', closeLegalModal);
+  els.legalModal.addEventListener('click', (e) => {
+    if (e.target === els.legalModal) closeLegalModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeSettingsModal();
+      closeLegalModal();
+    }
   });
 }
 

@@ -20,8 +20,23 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://*.scdn.co https://*.spotifycdn.com data: blob:; connect-src 'self' https://accounts.spotify.com https://api.spotify.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+};
+
 const server = http.createServer(async (req, res) => {
   try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+      res.end('Method Not Allowed');
+      return;
+    }
+
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     let pathname = decodeURIComponent(url.pathname);
 
@@ -29,27 +44,28 @@ const server = http.createServer(async (req, res) => {
       pathname = '/index.html';
     }
 
-    const filePath = path.normalize(path.join(PUBLIC_DIR, pathname));
-    if (!filePath.startsWith(PUBLIC_DIR)) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    const resolvedPath = path.resolve(PUBLIC_DIR, '.' + pathname);
+    if (resolvedPath !== PUBLIC_DIR && !resolvedPath.startsWith(PUBLIC_DIR + path.sep)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
       res.end('Forbidden');
       return;
     }
 
-    const data = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
+    const data = await fs.readFile(resolvedPath);
+    const ext = path.extname(resolvedPath).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
+      ...SECURITY_HEADERS,
     });
-    res.end(data);
+    res.end(req.method === 'HEAD' ? undefined : data);
   } catch (err) {
     if (err.code === 'ENOENT') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
       res.end('Not Found');
       return;
     }
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
     res.end('Internal Server Error');
   }
 });

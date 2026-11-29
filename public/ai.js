@@ -1,11 +1,18 @@
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=5';
+
 const GEMINI_KEY_STORAGE = 'ps_gemini_api_key';
 
 export function getStoredGeminiKey() {
-  return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+  return readSecretKey(GEMINI_KEY_STORAGE) || '';
 }
 
 export function saveGeminiKey(key) {
-  localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+  const trimmed = key.trim();
+  if (!trimmed) {
+    removeSecretKey(GEMINI_KEY_STORAGE);
+  } else {
+    writeSecretKey(GEMINI_KEY_STORAGE, trimmed);
+  }
 }
 
 export async function generatePlaylistWithGemini({ promptText, imageBase64, imageMimeType, trackCount = 10 }) {

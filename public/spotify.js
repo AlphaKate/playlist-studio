@@ -1,3 +1,5 @@
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=5';
+
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const SPOTIFY_API_BASE = 'https://api.spotify.com/v1';
@@ -5,6 +7,7 @@ const SPOTIFY_API_BASE = 'https://api.spotify.com/v1';
 const STORAGE_KEYS = {
   clientId: 'ps_spotify_client_id',
   verifier: 'ps_spotify_verifier',
+  oauthState: 'ps_spotify_oauth_state',
   accessToken: 'ps_spotify_access_token',
   refreshToken: 'ps_spotify_refresh_token',
   expiresAt: 'ps_spotify_expires_at',
@@ -28,10 +31,11 @@ export function saveClientId(clientId) {
 }
 
 export function clearSpotifySession() {
-  localStorage.removeItem(STORAGE_KEYS.verifier);
-  localStorage.removeItem(STORAGE_KEYS.accessToken);
-  localStorage.removeItem(STORAGE_KEYS.refreshToken);
-  localStorage.removeItem(STORAGE_KEYS.expiresAt);
+  removeSecretKey(STORAGE_KEYS.verifier);
+  removeSecretKey(STORAGE_KEYS.oauthState);
+  removeSecretKey(STORAGE_KEYS.accessToken);
+  removeSecretKey(STORAGE_KEYS.refreshToken);
+  removeSecretKey(STORAGE_KEYS.expiresAt);
 }
 
 function generateRandomString(length) {
@@ -55,12 +59,16 @@ function base64UrlEncode(buffer) {
 
 export async function startSpotifyAuth(clientId) {
   const trimmedId = clientId.trim();
-  if (!trimmedId) throw new Error('נא להזין Client ID תקין');
+  if (!/^[a-zA-Z0-9]{16,64}$/.test(trimmedId)) {
+    throw new Error('נא להזין Spotify Client ID תקין (אותיות ומספרים באורך 16–64 תווים)');
+  }
   saveClientId(trimmedId);
 
   const verifier = generateRandomString(64);
+  const oauthState = generateRandomString(32);
   const challenge = base64UrlEncode(await sha256(verifier));
-  localStorage.setItem(STORAGE_KEYS.verifier, verifier);
+  writeSecretKey(STORAGE_KEYS.verifier, verifier);
+  writeSecretKey(STORAGE_KEYS.oauthState, oauthState);
 
   const params = new URLSearchParams({
     client_id: trimmedId,
@@ -68,6 +76,7 @@ export async function startSpotifyAuth(clientId) {
     redirect_uri: getRedirectUri(),
     code_challenge_method: 'S256',
     code_challenge: challenge,
+    state: oauthState,
     scope: 'playlist-modify-public playlist-modify-private user-read-private',
   });
 
@@ -78,8 +87,11 @@ export async function handleSpotifyCallbackIfPresent() {
   const url = new URL(window.location.href);
   const code = url.searchParams.get('code');
   const error = url.searchParams.get('error');
+  const returnedState = url.searchParams.get('state');
 
   if (error) {
+    removeSecretKey(STORAGE_KEYS.verifier);
+    removeSecretKey(STORAGE_KEYS.oauthState);
     window.history.replaceState({}, document.title, window.location.pathname);
     throw new Error(`התחברות ל-Spotify נדחתה: ${error}`);
   }
@@ -87,7 +99,16 @@ export async function handleSpotifyCallbackIfPresent() {
   if (!code) return false;
 
   const clientId = getStoredClientId();
-  const verifier = localStorage.getItem(STORAGE_KEYS.verifier);
+  const verifier = readSecretKey(STORAGE_KEYS.verifier);
+  const expectedState = readSecretKey(STORAGE_KEYS.oauthState);
+  removeSecretKey(STORAGE_KEYS.verifier);
+  removeSecretKey(STORAGE_KEYS.oauthState);
+
+  if (!returnedState || !expectedState || returnedState !== expectedState) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    throw new Error('שגיאת אבטחה באימות ההתחברות (OAuth state mismatch). נסי להתחבר מחדש.');
+  }
+
   if (!clientId || !verifier) {
     window.history.replaceState({}, document.title, window.location.pathname);
     throw new Error('חסר Client ID או Code Verifier להשלמת ההתחברות');
@@ -119,23 +140,23 @@ export async function handleSpotifyCallbackIfPresent() {
 }
 
 function storeTokens(data) {
-  localStorage.setItem(STORAGE_KEYS.accessToken, data.access_token);
+  writeSecretKey(STORAGE_KEYS.accessToken, data.access_token);
   if (data.refresh_token) {
-    localStorage.setItem(STORAGE_KEYS.refreshToken, data.refresh_token);
+    writeSecretKey(STORAGE_KEYS.refreshToken, data.refresh_token);
   }
   const expiresAt = Date.now() + (data.expires_in - 60) * 1000;
-  localStorage.setItem(STORAGE_KEYS.expiresAt, String(expiresAt));
+  writeSecretKey(STORAGE_KEYS.expiresAt, String(expiresAt));
 }
 
 async function getValidAccessToken() {
-  const token = localStorage.getItem(STORAGE_KEYS.accessToken);
-  const expiresAt = Number(localStorage.getItem(STORAGE_KEYS.expiresAt) || 0);
+  const token = readSecretKey(STORAGE_KEYS.accessToken);
+  const expiresAt = Number(readSecretKey(STORAGE_KEYS.expiresAt) || 0);
 
   if (token && Date.now() < expiresAt) {
     return token;
   }
 
-  const refreshToken = localStorage.getItem(STORAGE_KEYS.refreshToken);
+  const refreshToken = readSecretKey(STORAGE_KEYS.refreshToken);
   const clientId = getStoredClientId();
   if (!refreshToken || !clientId) {
     return null;
@@ -246,13 +267,14 @@ export async function searchTracksByTopic(topic, limit = 10) {
   return results.slice(0, target);
 }
 
-export async function createPlaylistWithTracks(name, description, trackUris) {
+export async function createPlaylistWithTracks(name, description, trackUris, options = {}) {
+  const { isPublic = false } = options;
   const playlist = await spotifyFetch('/me/playlists', {
     method: 'POST',
     body: JSON.stringify({
       name: name || 'My Playlist',
       description: description || 'Created with Playlist Studio',
-      public: false,
+      public: Boolean(isPublic),
     }),
   });
 
