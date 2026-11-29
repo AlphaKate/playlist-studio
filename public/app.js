@@ -9,20 +9,22 @@ import {
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
-} from './spotify.js?v=6';
+} from './spotify.js?v=7';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=6';
-import { PRESETS, parseTextInput } from './presets.js?v=6';
+} from './ai.js?v=7';
+import { PRESETS, parseTextInput } from './presets.js?v=7';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=6';
+} from './privacy.js?v=7';
+
+const APP_VERSION = 'v1.7.0';
 
 const state = {
   tracks: [],
@@ -32,6 +34,7 @@ const state = {
 };
 
 const els = {
+  appVersionBadge: document.getElementById('appVersionBadge'),
   statusPill: document.getElementById('spotifyStatusPill'),
   statusText: document.getElementById('spotifyStatusText'),
   quickConnectBtn: document.getElementById('quickConnectBtn'),
@@ -649,6 +652,7 @@ function setupEventListeners() {
 }
 
 async function init() {
+  els.appVersionBadge.textContent = APP_VERSION;
   renderPresets();
   loadPreset('german-folk-metal');
   setupEventListeners();

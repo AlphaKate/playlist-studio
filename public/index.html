@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -21,7 +21,10 @@
     <div class="brand">
       <div class="brand-logo" aria-hidden="true">♫</div>
       <div>
-        <h1>Playlist Studio</h1>
+        <div class="brand-title-row">
+          <h1>Playlist Studio</h1>
+          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.7.0</span>
+        </div>
         <p class="subtitle">הפוך כל רשימה, נושא או תמונה לפלייליסט ב-Spotify</p>
       </div>
     </div>
@@ -316,6 +319,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

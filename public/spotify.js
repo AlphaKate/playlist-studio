@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=6';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=7';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';

@@ -69,6 +69,24 @@ body {
   box-shadow: 0 8px 24px rgba(29, 185, 84, 0.25);
 }
 
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.version-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(29, 185, 84, 0.14);
+  color: #86efac;
+  border: 1px solid rgba(29, 185, 84, 0.35);
+  direction: ltr;
+}
+
 .brand h1 {
   margin: 0;
   font-size: 1.35rem;
