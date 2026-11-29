@@ -9,13 +9,13 @@ import {
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
-} from './spotify.js';
+} from './spotify.js?v=3';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js';
-import { PRESETS, parseTextInput } from './presets.js';
+} from './ai.js?v=3';
+import { PRESETS, parseTextInput } from './presets.js?v=3';
 
 const state = {
   tracks: [],
