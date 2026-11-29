@@ -56,7 +56,7 @@ export const PRESETS = [
   {
     id: 'synthwave-drive',
     title: 'Night Drive Synthwave',
-    description: 'סינת'-ווייב ואלקטרוניקה רטרו לנהיגת לילה',
+    description: "סינת'-ווייב ואלקטרוניקה רטרו לנהיגת לילה",
     badge: '🌃 נהיגה',
     tracks: [
       { artist: 'Kavinsky', title: 'Nightcall' },
