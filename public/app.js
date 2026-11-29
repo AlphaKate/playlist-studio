@@ -9,26 +9,28 @@ import {
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
-} from './spotify.js?v=7';
+  updatePlaylistDetails,
+} from './spotify.js?v=8';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=7';
-import { PRESETS, parseTextInput } from './presets.js?v=7';
+} from './ai.js?v=8';
+import { PRESETS, parseTextInput } from './presets.js?v=8';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=7';
+} from './privacy.js?v=8';
 
-const APP_VERSION = 'v1.7.0';
+const APP_VERSION = 'v1.8.0';
 
 const state = {
   tracks: [],
   spotifyUser: null,
+  lastCreatedPlaylistId: null,
   uploadedImageBase64: null,
   uploadedImageMime: null,
 };
@@ -82,6 +84,7 @@ const els = {
   presetsGrid: document.getElementById('presetsGrid'),
 
   playlistTitle: document.getElementById('playlistTitle'),
+  focusTitleBtn: document.getElementById('focusTitleBtn'),
   playlistDesc: document.getElementById('playlistDesc'),
   trackCountBadge: document.getElementById('trackCountBadge'),
   customArtistInput: document.getElementById('customArtistInput'),
@@ -94,6 +97,7 @@ const els = {
   exportCsvBtn: document.getElementById('exportCsvBtn'),
   clearListBtn: document.getElementById('clearListBtn'),
   createdResultBanner: document.getElementById('createdResultBanner'),
+  updateSpotifyNameBtn: document.getElementById('updateSpotifyNameBtn'),
   createdPlaylistLink: document.getElementById('createdPlaylistLink'),
   toast: document.getElementById('toast'),
 };
@@ -195,6 +199,7 @@ function loadPreset(presetId) {
   els.playlistTitle.value = preset.title;
   els.playlistDesc.value = preset.description;
   state.tracks = preset.tracks.map((t) => ({ ...t }));
+  state.lastCreatedPlaylistId = null;
   els.createdResultBanner.classList.add('hidden');
   renderTracks();
   showToast(`נטען פלייליסט: ${preset.title}`);
@@ -288,6 +293,7 @@ async function handleParseList() {
     }
 
     state.tracks = newTracks;
+    state.lastCreatedPlaylistId = null;
     els.createdResultBanner.classList.add('hidden');
     renderTracks();
     showToast(`נוספו ${newTracks.length} שירים לרשימה`);
@@ -334,12 +340,16 @@ async function handleGenerateAi() {
         }
       }
       state.tracks = resolved;
+      state.lastCreatedPlaylistId = null;
+      els.createdResultBanner.classList.add('hidden');
       renderTracks();
       showToast(`נוצר פלייליסט עם ${resolved.length} שירים!`);
     } else if (state.spotifyUser && topic) {
       const tracks = await searchTracksByTopic(topic, trackCount);
       els.playlistTitle.value = topic;
       state.tracks = tracks;
+      state.lastCreatedPlaylistId = null;
+      els.createdResultBanner.classList.add('hidden');
       renderTracks();
       showToast(`נמצאו ${tracks.length} שירים ב-Spotify`);
     } else {
@@ -403,6 +413,7 @@ async function handleCreateInSpotify() {
       'https://open.spotify.com/',
       'https://open.spotify.com'
     );
+    state.lastCreatedPlaylistId = playlist.id;
     els.createdPlaylistLink.href = url;
     els.createdResultBanner.classList.remove('hidden');
     showToast(`הפלייליסט "${playlist.name}" נוצר בהצלחה!`);
@@ -411,6 +422,39 @@ async function handleCreateInSpotify() {
   } finally {
     els.createSpotifyBtn.disabled = false;
     els.createSpotifyBtn.innerHTML = '<span class="spotify-icon">●</span> צור פלייליסט ב-Spotify';
+  }
+}
+
+async function handleUpdateSpotifyName() {
+  if (!state.spotifyUser) {
+    showToast('יש להתחבר ל-Spotify דרך ההגדרות תחילה');
+    return;
+  }
+  if (!state.lastCreatedPlaylistId) {
+    showToast('צרי פלייליסט ב-Spotify קודם');
+    return;
+  }
+  const title = els.playlistTitle.value.trim();
+  if (!title) {
+    showToast('נא להזין שם לפלייליסט');
+    els.playlistTitle.focus();
+    return;
+  }
+
+  els.updateSpotifyNameBtn.disabled = true;
+  els.updateSpotifyNameBtn.textContent = 'מעדכן...';
+  try {
+    await updatePlaylistDetails(
+      state.lastCreatedPlaylistId,
+      title,
+      els.playlistDesc.value.trim()
+    );
+    showToast('שם הפלייליסט עודכן בהצלחה ב-Spotify!');
+  } catch (err) {
+    showToast(`שגיאה בעדכון שם הפלייליסט: ${err.message}`);
+  } finally {
+    els.updateSpotifyNameBtn.disabled = false;
+    els.updateSpotifyNameBtn.textContent = '✏️ עדכן שם ב-Spotify';
   }
 }
 
@@ -490,6 +534,11 @@ function setupEventListeners() {
   els.parseListBtn.addEventListener('click', handleParseList);
   els.generateAiBtn.addEventListener('click', handleGenerateAi);
   els.createSpotifyBtn.addEventListener('click', handleCreateInSpotify);
+  els.updateSpotifyNameBtn.addEventListener('click', handleUpdateSpotifyName);
+  els.focusTitleBtn.addEventListener('click', () => {
+    els.playlistTitle.focus();
+    els.playlistTitle.select();
+  });
 
   els.addCustomTrackBtn.addEventListener('click', () => {
     const artist = els.customArtistInput.value.trim();
@@ -548,6 +597,7 @@ function setupEventListeners() {
 
   els.clearListBtn.addEventListener('click', () => {
     state.tracks = [];
+    state.lastCreatedPlaylistId = null;
     els.createdResultBanner.classList.add('hidden');
     renderTracks();
   });

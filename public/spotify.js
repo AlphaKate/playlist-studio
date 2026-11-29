@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=7';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=8';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -289,6 +289,19 @@ export async function createPlaylistWithTracks(name, description, trackUris, opt
   }
 
   return playlist;
+}
+
+export async function updatePlaylistDetails(playlistId, name, description) {
+  if (!playlistId) throw new Error('לא נמצא פלייליסט לעדכון');
+  const trimmedName = (name || '').trim();
+  if (!trimmedName) throw new Error('נא להזין שם לפלייליסט');
+  await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      name: trimmedName,
+      description: (description || '').trim(),
+    }),
+  });
 }
 
 function mapSpotifyTrack(item) {

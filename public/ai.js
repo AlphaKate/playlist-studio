@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=7';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=8';
 
 const GEMINI_KEY_STORAGE = 'ps_gemini_api_key';
 
