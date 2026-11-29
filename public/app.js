@@ -1,0 +1,509 @@
+import {
+  clearSpotifySession,
+  createPlaylistWithTracks,
+  getCurrentUser,
+  getRedirectUri,
+  getStoredClientId,
+  handleSpotifyCallbackIfPresent,
+  searchArtistTopTracks,
+  searchSingleTrack,
+  searchTracksByTopic,
+  startSpotifyAuth,
+} from './spotify.js';
+import {
+  generatePlaylistWithGemini,
+  getStoredGeminiKey,
+  saveGeminiKey,
+} from './ai.js';
+import { PRESETS, parseTextInput } from './presets.js';
+
+const state = {
+  tracks: [],
+  spotifyUser: null,
+  uploadedImageBase64: null,
+  uploadedImageMime: null,
+};
+
+const els = {
+  statusPill: document.getElementById('spotifyStatusPill'),
+  statusText: document.getElementById('spotifyStatusText'),
+  openSettingsBtn: document.getElementById('openSettingsBtn'),
+  closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+  settingsModal: document.getElementById('settingsModal'),
+  redirectUriDisplay: document.getElementById('redirectUriDisplay'),
+  copyRedirectBtn: document.getElementById('copyRedirectBtn'),
+  spotifyClientIdInput: document.getElementById('spotifyClientIdInput'),
+  connectSpotifyBtn: document.getElementById('connectSpotifyBtn'),
+  disconnectWrap: document.getElementById('disconnectWrap'),
+  disconnectSpotifyBtn: document.getElementById('disconnectSpotifyBtn'),
+  geminiKeyInput: document.getElementById('geminiKeyInput'),
+  saveGeminiBtn: document.getElementById('saveGeminiBtn'),
+
+  tabs: document.querySelectorAll('.tab'),
+  tabContents: document.querySelectorAll('.tab-content'),
+
+  listInput: document.getElementById('listInput'),
+  songsPerArtist: document.getElementById('songsPerArtist'),
+  parseListBtn: document.getElementById('parseListBtn'),
+
+  topicInput: document.getElementById('topicInput'),
+  imageDropZone: document.getElementById('imageDropZone'),
+  imageInput: document.getElementById('imageInput'),
+  imagePreviewWrap: document.getElementById('imagePreviewWrap'),
+  imagePreview: document.getElementById('imagePreview'),
+  imagePlaceholder: document.getElementById('imagePlaceholder'),
+  clearImageBtn: document.getElementById('clearImageBtn'),
+  aiTrackCount: document.getElementById('aiTrackCount'),
+  generateAiBtn: document.getElementById('generateAiBtn'),
+
+  presetsGrid: document.getElementById('presetsGrid'),
+
+  playlistTitle: document.getElementById('playlistTitle'),
+  playlistDesc: document.getElementById('playlistDesc'),
+  trackCountBadge: document.getElementById('trackCountBadge'),
+  customArtistInput: document.getElementById('customArtistInput'),
+  customSongInput: document.getElementById('customSongInput'),
+  addCustomTrackBtn: document.getElementById('addCustomTrackBtn'),
+  tracksList: document.getElementById('tracksList'),
+
+  createSpotifyBtn: document.getElementById('createSpotifyBtn'),
+  copyListBtn: document.getElementById('copyListBtn'),
+  exportCsvBtn: document.getElementById('exportCsvBtn'),
+  clearListBtn: document.getElementById('clearListBtn'),
+  createdResultBanner: document.getElementById('createdResultBanner'),
+  createdPlaylistLink: document.getElementById('createdPlaylistLink'),
+  toast: document.getElementById('toast'),
+};
+
+let toastTimer = null;
+function showToast(message) {
+  els.toast.textContent = message;
+  els.toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 3200);
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildSpotifySearchUrl(artist, title) {
+  const query = [artist, title].filter(Boolean).join(' ');
+  return `https://open.spotify.com/search/${encodeURIComponent(query)}`;
+}
+
+function renderTracks() {
+  els.trackCountBadge.textContent = String(state.tracks.length);
+
+  if (state.tracks.length === 0) {
+    els.tracksList.innerHTML = `
+      <div class="empty-state">
+        <p>עדיין אין שירים בפלייליסט.</p>
+        <p>בחרי תבנית מוכנה או הדביקי רשימת אמנים מימין.</p>
+      </div>
+    `;
+    return;
+  }
+
+  els.tracksList.innerHTML = state.tracks
+    .map((track, idx) => {
+      const linkUrl = track.spotifyUrl || buildSpotifySearchUrl(track.artist, track.title);
+      const artHtml = track.albumArt
+        ? `<img class="track-art" src="${escapeHtml(track.albumArt)}" alt="" />`
+        : `<div class="track-art">🎵</div>`;
+
+      return `
+        <div class="track-row" data-index="${idx}">
+          <span class="track-num">${idx + 1}</span>
+          ${artHtml}
+          <div class="track-info">
+            <div class="track-title">${escapeHtml(track.title || 'שיר מומלץ')}</div>
+            <div class="track-artist">${escapeHtml(track.artist)}</div>
+          </div>
+          <div class="track-actions">
+            <a class="btn-icon" href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" title="פתח ב-Spotify">↗</a>
+            <button class="btn-icon move-up" type="button" title="הזז למעלה" ${idx === 0 ? 'disabled' : ''}>↑</button>
+            <button class="btn-icon move-down" type="button" title="הזז למטה" ${idx === state.tracks.length - 1 ? 'disabled' : ''}>↓</button>
+            <button class="btn-icon remove-track" type="button" title="הסר">✕</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderPresets() {
+  els.presetsGrid.innerHTML = PRESETS.map(
+    (preset) => `
+    <button class="preset-card" type="button" data-preset-id="${escapeHtml(preset.id)}">
+      <div>
+        <h4>${escapeHtml(preset.title)}</h4>
+        <p>${escapeHtml(preset.description)}</p>
+      </div>
+      <span class="track-counter">${escapeHtml(preset.badge)}</span>
+    </button>
+  `
+  ).join('');
+}
+
+function loadPreset(presetId) {
+  const preset = PRESETS.find((p) => p.id === presetId);
+  if (!preset) return;
+  els.playlistTitle.value = preset.title;
+  els.playlistDesc.value = preset.description;
+  state.tracks = preset.tracks.map((t) => ({ ...t }));
+  els.createdResultBanner.classList.add('hidden');
+  renderTracks();
+  showToast(`נטען פלייליסט: ${preset.title}`);
+}
+
+async function refreshAuthStatus() {
+  const user = await getCurrentUser();
+  state.spotifyUser = user;
+
+  if (user) {
+    els.statusPill.classList.remove('disconnected');
+    els.statusPill.classList.add('connected');
+    els.statusText.textContent = `מחובר: ${user.display_name || user.id}`;
+    els.disconnectWrap.classList.remove('hidden');
+  } else {
+    els.statusPill.classList.remove('connected');
+    els.statusPill.classList.add('disconnected');
+    els.statusText.textContent = 'לא מחובר ל-Spotify';
+    els.disconnectWrap.classList.add('hidden');
+  }
+}
+
+async function handleParseList() {
+  const raw = els.listInput.value.trim();
+  if (!raw) {
+    showToast('הדביקי רשימת אמנים או שירים קודם');
+    return;
+  }
+
+  const parsed = parseTextInput(raw);
+  const perArtist = Number(els.songsPerArtist.value) || 1;
+  els.parseListBtn.disabled = true;
+  els.parseListBtn.textContent = 'מחפש שירים...';
+
+  try {
+    const newTracks = [];
+    for (const item of parsed) {
+      if (item.type === 'track') {
+        if (state.spotifyUser) {
+          const found = await searchSingleTrack(item.artist, item.title);
+          newTracks.push(found || { artist: item.artist, title: item.title });
+        } else {
+          newTracks.push({ artist: item.artist, title: item.title });
+        }
+      } else if (state.spotifyUser) {
+        const topTracks = await searchArtistTopTracks(item.artist, perArtist);
+        if (topTracks.length > 0) {
+          newTracks.push(...topTracks);
+        } else {
+          newTracks.push({ artist: item.artist, title: 'Top Track (חיפוש ידני)' });
+        }
+      } else {
+        newTracks.push({ artist: item.artist, title: 'השיר המוביל (חברי Spotify לשליפה אוטומטית)' });
+      }
+    }
+
+    state.tracks = newTracks;
+    els.createdResultBanner.classList.add('hidden');
+    renderTracks();
+    showToast(`נוספו ${newTracks.length} שירים לרשימה`);
+  } catch (err) {
+    showToast(`שגיאה: ${err.message}`);
+  } finally {
+    els.parseListBtn.disabled = false;
+    els.parseListBtn.textContent = '🎵 בנה פלייליסט מהרשימה';
+  }
+}
+
+async function handleGenerateAi() {
+  const topic = els.topicInput.value.trim();
+  const trackCount = Number(els.aiTrackCount.value) || 10;
+  const hasGemini = Boolean(getStoredGeminiKey());
+
+  if (!topic && !state.uploadedImageBase64) {
+    showToast('הזיני נושא או העלי תמונה');
+    return;
+  }
+
+  els.generateAiBtn.disabled = true;
+  els.generateAiBtn.textContent = 'מייצר פלייליסט...';
+
+  try {
+    if (hasGemini) {
+      const result = await generatePlaylistWithGemini({
+        promptText: topic,
+        imageBase64: state.uploadedImageBase64,
+        imageMimeType: state.uploadedImageMime,
+        trackCount,
+      });
+
+      if (result.playlistTitle) els.playlistTitle.value = result.playlistTitle;
+      if (result.playlistDescription) els.playlistDesc.value = result.playlistDescription;
+
+      const resolved = [];
+      for (const item of result.tracks || []) {
+        if (state.spotifyUser) {
+          const match = await searchSingleTrack(item.artist, item.title);
+          resolved.push(match || item);
+        } else {
+          resolved.push(item);
+        }
+      }
+      state.tracks = resolved;
+      renderTracks();
+      showToast(`נוצר פלייליסט עם ${resolved.length} שירים!`);
+    } else if (state.spotifyUser && topic) {
+      const tracks = await searchTracksByTopic(topic, trackCount);
+      els.playlistTitle.value = topic;
+      state.tracks = tracks;
+      renderTracks();
+      showToast(`נמצאו ${tracks.length} שירים ב-Spotify`);
+    } else {
+      showToast('לניתוח תמונה/נושא חופשי הגדירי מפתח Gemini בהגדרות, או התחברי ל-Spotify');
+      openSettingsModal();
+    }
+  } catch (err) {
+    showToast(`שגיאה: ${err.message}`);
+  } finally {
+    els.generateAiBtn.disabled = false;
+    els.generateAiBtn.textContent = '✨ צור פלייליסט חכם';
+  }
+}
+
+async function handleCreateInSpotify() {
+  if (!state.spotifyUser) {
+    showToast('יש להתחבר ל-Spotify דרך ההגדרות תחילה');
+    openSettingsModal();
+    return;
+  }
+
+  if (state.tracks.length === 0) {
+    showToast('אין שירים בפלייליסט');
+    return;
+  }
+
+  els.createSpotifyBtn.disabled = true;
+  els.createSpotifyBtn.textContent = 'יוצר פלייליסט ב-Spotify...';
+  els.createdResultBanner.classList.add('hidden');
+
+  try {
+    const uris = [];
+    for (let i = 0; i < state.tracks.length; i++) {
+      const track = state.tracks[i];
+      if (track.uri) {
+        uris.push(track.uri);
+      } else {
+        const found = await searchSingleTrack(track.artist, track.title);
+        if (found) {
+          state.tracks[i] = found;
+          uris.push(found.uri);
+        }
+      }
+    }
+
+    renderTracks();
+
+    if (uris.length === 0) {
+      throw new Error('לא נמצאו שירים תואמים ב-Spotify');
+    }
+
+    const playlist = await createPlaylistWithTracks(
+      els.playlistTitle.value.trim(),
+      els.playlistDesc.value.trim(),
+      uris
+    );
+
+    const url = playlist?.external_urls?.spotify || 'https://open.spotify.com';
+    els.createdPlaylistLink.href = url;
+    els.createdResultBanner.classList.remove('hidden');
+    showToast(`הפלייליסט "${playlist.name}" נוצר בהצלחה!`);
+  } catch (err) {
+    showToast(`שגיאה ביצירת הפלייליסט: ${err.message}`);
+  } finally {
+    els.createSpotifyBtn.disabled = false;
+    els.createSpotifyBtn.innerHTML = '<span class="spotify-icon">●</span> צור פלייליסט ב-Spotify';
+  }
+}
+
+function handleImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result);
+    const [header, base64] = dataUrl.split(',');
+    const mimeMatch = header.match(/data:(.*?);/);
+    state.uploadedImageBase64 = base64;
+    state.uploadedImageMime = mimeMatch ? mimeMatch[1] : file.type;
+    els.imagePreview.src = dataUrl;
+    els.imagePreviewWrap.classList.remove('hidden');
+    els.imagePlaceholder.classList.add('hidden');
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearUploadedImage(e) {
+  if (e) e.stopPropagation();
+  state.uploadedImageBase64 = null;
+  state.uploadedImageMime = null;
+  els.imageInput.value = '';
+  els.imagePreview.src = '';
+  els.imagePreviewWrap.classList.add('hidden');
+  els.imagePlaceholder.classList.remove('hidden');
+}
+
+function openSettingsModal() {
+  els.redirectUriDisplay.textContent = getRedirectUri();
+  els.spotifyClientIdInput.value = getStoredClientId();
+  els.geminiKeyInput.value = getStoredGeminiKey();
+  els.settingsModal.classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+  els.settingsModal.classList.add('hidden');
+}
+
+function setupEventListeners() {
+  els.tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      els.tabs.forEach((t) => t.classList.toggle('active', t === tab));
+      els.tabContents.forEach((c) => c.classList.toggle('active', c.id === `tab-${target}`));
+    });
+  });
+
+  els.presetsGrid.addEventListener('click', (e) => {
+    const card = e.target.closest('.preset-card');
+    if (card) loadPreset(card.dataset.presetId);
+  });
+
+  els.parseListBtn.addEventListener('click', handleParseList);
+  els.generateAiBtn.addEventListener('click', handleGenerateAi);
+  els.createSpotifyBtn.addEventListener('click', handleCreateInSpotify);
+
+  els.addCustomTrackBtn.addEventListener('click', () => {
+    const artist = els.customArtistInput.value.trim();
+    const title = els.customSongInput.value.trim();
+    if (!artist || !title) {
+      showToast('נא להזין אמן ושם שיר');
+      return;
+    }
+    state.tracks.push({ artist, title });
+    els.customArtistInput.value = '';
+    els.customSongInput.value = '';
+    renderTracks();
+  });
+
+  els.tracksList.addEventListener('click', (e) => {
+    const row = e.target.closest('.track-row');
+    if (!row) return;
+    const idx = Number(row.dataset.index);
+
+    if (e.target.closest('.remove-track')) {
+      state.tracks.splice(idx, 1);
+      renderTracks();
+    } else if (e.target.closest('.move-up') && idx > 0) {
+      [state.tracks[idx - 1], state.tracks[idx]] = [state.tracks[idx], state.tracks[idx - 1]];
+      renderTracks();
+    } else if (e.target.closest('.move-down') && idx < state.tracks.length - 1) {
+      [state.tracks[idx], state.tracks[idx + 1]] = [state.tracks[idx + 1], state.tracks[idx]];
+      renderTracks();
+    }
+  });
+
+  els.copyListBtn.addEventListener('click', async () => {
+    if (state.tracks.length === 0) return;
+    const text = state.tracks.map((t, i) => `${i + 1}. ${t.artist} - ${t.title}`).join('\n');
+    await navigator.clipboard.writeText(text);
+    showToast('הרשימה הועתקה ללוח!');
+  });
+
+  els.exportCsvBtn.addEventListener('click', () => {
+    if (state.tracks.length === 0) return;
+    const rows = [['Artist', 'Title', 'Spotify URL']];
+    state.tracks.forEach((t) => {
+      rows.push([
+        `"${(t.artist || '').replace(/"/g, '""')}"`,
+        `"${(t.title || '').replace(/"/g, '""')}"`,
+        `"${t.spotifyUrl || buildSpotifySearchUrl(t.artist, t.title)}"`,
+      ]);
+    });
+    const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(els.playlistTitle.value || 'playlist').replace(/[^\w\s-]/g, '')}.csv`;
+    a.click();
+  });
+
+  els.clearListBtn.addEventListener('click', () => {
+    state.tracks = [];
+    els.createdResultBanner.classList.add('hidden');
+    renderTracks();
+  });
+
+  els.imageDropZone.addEventListener('click', () => els.imageInput.click());
+  els.imageInput.addEventListener('change', (e) => handleImageFile(e.target.files?.[0]));
+  els.clearImageBtn.addEventListener('click', clearUploadedImage);
+  els.imageDropZone.addEventListener('dragover', (e) => e.preventDefault());
+  els.imageDropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    handleImageFile(e.dataTransfer?.files?.[0]);
+  });
+
+  els.openSettingsBtn.addEventListener('click', openSettingsModal);
+  els.closeSettingsBtn.addEventListener('click', closeSettingsModal);
+  els.settingsModal.addEventListener('click', (e) => {
+    if (e.target === els.settingsModal) closeSettingsModal();
+  });
+
+  els.copyRedirectBtn.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(getRedirectUri());
+    showToast('הכתובת הועתקה!');
+  });
+
+  els.connectSpotifyBtn.addEventListener('click', async () => {
+    try {
+      await startSpotifyAuth(els.spotifyClientIdInput.value);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  els.disconnectSpotifyBtn.addEventListener('click', async () => {
+    clearSpotifySession();
+    await refreshAuthStatus();
+    showToast('התנתקת מ-Spotify');
+  });
+
+  els.saveGeminiBtn.addEventListener('click', () => {
+    saveGeminiKey(els.geminiKeyInput.value);
+    showToast('מפתח Gemini נשמר מקומית');
+  });
+}
+
+async function init() {
+  renderPresets();
+  loadPreset('german-folk-metal');
+  setupEventListeners();
+
+  try {
+    const handled = await handleSpotifyCallbackIfPresent();
+    if (handled) {
+      showToast('התחברת ל-Spotify בהצלחה!');
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+
+  await refreshAuthStatus();
+}
+
+init();

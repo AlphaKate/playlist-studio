@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Playlist Studio | יוצר פלייליסטים חכם ל-Spotify</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">♫</div>
+      <div>
+        <h1>Playlist Studio</h1>
+        <p class="subtitle">הפוך כל רשימה, נושא או תמונה לפלייליסט ב-Spotify</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="spotifyStatusPill" class="status-pill disconnected">
+        <span class="dot"></span>
+        <span id="spotifyStatusText">לא מחובר ל-Spotify</span>
+      </div>
+      <button id="openSettingsBtn" class="btn btn-secondary" type="button">
+        ⚙️ הגדרות וחיבור
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left / Input Column -->
+    <section class="panel input-panel">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="list" role="tab" aria-selected="true">📝 רשימת אמנים / שירים</button>
+        <button class="tab" data-tab="ai" role="tab" aria-selected="false">✨ נושא חופשי / תמונה</button>
+        <button class="tab" data-tab="presets" role="tab" aria-selected="false">🔥 תבניות מוכנות</button>
+      </div>
+
+      <!-- Tab 1: Text / Artist List -->
+      <div id="tab-list" class="tab-content active">
+        <label class="field-label" for="listInput">
+          הדביקי רשימת אמנים (מאינסטגרם, כתבה או רשימה) או שירים בפורמט <code>אמן - שיר</code>:
+        </label>
+        <textarea id="listInput" rows="10" placeholder="לדוגמה:
+1. Saltatio Mortis
+2. Faun
+3. In Extremo
+4. dArtagnan
+5. Versengold
+..."></textarea>
+
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="songsPerArtist">שירים מכל אמן (כשמוזן רק שם אמן):</label>
+            <select id="songsPerArtist">
+              <option value="1" selected>1 (השיר הכי פופולרי)</option>
+              <option value="2">2 שירים מובילים</option>
+              <option value="3">3 שירים מובילים</option>
+            </select>
+          </div>
+          <button id="parseListBtn" class="btn btn-primary" type="button">
+            🎵 בנה פלייליסט מהרשימה
+          </button>
+        </div>
+        <p class="hint">
+          טיפ: כש-Spotify מחובר, המערכת תשלוף אוטומטית את השירים הכי מושמעים של כל אמן! ללא חיבור, ניתן לערוך ידנית או להשתמש בתבניות.
+        </p>
+      </div>
+
+      <!-- Tab 2: Topic / Image (AI) -->
+      <div id="tab-ai" class="tab-content">
+        <label class="field-label" for="topicInput">
+          תארי מה בא לך לשמוע (סגנון, מצב רוח, תקופה, שפה או פעילות):
+        </label>
+        <textarea id="topicInput" rows="4" placeholder="לדוגמה: שירי פולק מטאל גרמני אנרגטיים לנהיגה, או פלייליסט רוק ישראלי משנות ה-90..."></textarea>
+
+        <div class="upload-box" id="imageDropZone">
+          <input type="file" id="imageInput" accept="image/*" hidden />
+          <div id="imagePreviewWrap" class="image-preview-wrap hidden">
+            <img id="imagePreview" alt="תצוגה מקדימה" />
+            <button id="clearImageBtn" class="btn-icon" type="button" title="הסר תמונה">✕</button>
+          </div>
+          <div id="imagePlaceholder" class="upload-placeholder">
+            <span>🖼️</span>
+            <div>
+              <strong>אופציונלי: העלי צילום מסך (כמו Reel מאינסטגרם)</strong>
+              <p>לחצי לבחירת תמונה או גררי לכאן</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="aiTrackCount">מספר שירים:</label>
+            <select id="aiTrackCount">
+              <option value="10" selected>10 שירים</option>
+              <option value="15">15 שירים</option>
+              <option value="20">20 שירים</option>
+            </select>
+          </div>
+          <button id="generateAiBtn" class="btn btn-primary" type="button">
+            ✨ צור פלייליסט חכם
+          </button>
+        </div>
+        <p class="hint">
+          ניתוח תמונה ונושא חופשי מופעלים ע"י מפתח Gemini API (אופציונלי בהגדרות). ללא מפתח, המערכת תחפש ישירות ב-Spotify לפי מילות המפתח.
+        </p>
+      </div>
+
+      <!-- Tab 3: Presets -->
+      <div id="tab-presets" class="tab-content">
+        <p class="field-label">בחרי פלייליסט מוכן לטעינה מיידית ועריכה:</p>
+        <div id="presetsGrid" class="presets-grid"></div>
+      </div>
+    </section>
+
+    <!-- Right / Playlist Preview & Export Column -->
+    <section class="panel playlist-panel">
+      <div class="playlist-header">
+        <div class="playlist-meta">
+          <input id="playlistTitle" class="playlist-title-input" type="text" value="German Folk Metal - Top 10" aria-label="שם הפלייליסט" />
+          <input id="playlistDesc" class="playlist-desc-input" type="text" value="נוצר באמצעות Playlist Studio" aria-label="תיאור הפלייליסט" />
+        </div>
+        <div class="track-counter">
+          <span id="trackCountBadge">0</span> שירים
+        </div>
+      </div>
+
+      <div class="add-track-bar">
+        <input id="customArtistInput" type="text" placeholder="שם אמן..." />
+        <input id="customSongInput" type="text" placeholder="שם שיר..." />
+        <button id="addCustomTrackBtn" class="btn btn-secondary" type="button">+ הוסף</button>
+      </div>
+
+      <div id="tracksList" class="tracks-list">
+        <div class="empty-state">
+          <p>עדיין אין שירים בפלייליסט.</p>
+          <p>בחרי תבנית מוכנה או הדביקי רשימת אמנים מימין.</p>
+        </div>
+      </div>
+
+      <div class="playlist-footer">
+        <button id="createSpotifyBtn" class="btn btn-spotify" type="button">
+          <span class="spotify-icon">●</span> צור פלייליסט ב-Spotify
+        </button>
+        <div class="secondary-exports">
+          <button id="copyListBtn" class="btn btn-secondary" type="button">📋 העתק רשימה</button>
+          <button id="exportCsvBtn" class="btn btn-secondary" type="button">⬇️ ייצוא CSV</button>
+          <button id="clearListBtn" class="btn btn-ghost" type="button">🗑️ נקה</button>
+        </div>
+      </div>
+
+      <div id="createdResultBanner" class="result-banner hidden">
+        <span>✅ הפלייליסט נוצר בהצלחה ב-Spotify!</span>
+        <a id="createdPlaylistLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">פתח ב-Spotify ↗</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings / Auth Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modalTitle">חיבור ל-Spotify והגדרות</h2>
+        <button id="closeSettingsBtn" class="btn-icon" type="button" aria-label="סגור">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="settings-section">
+          <h3>1. חיבור ישיר לחשבון Spotify (PKCE OAuth)</h3>
+          <p class="modal-text">
+            כדי שהאפליקציה תוכל לחפש שירים וליצור פלייליסטים ישירות בחשבון ה-Spotify שלך, הזיני <strong>Client ID</strong> מ-
+            <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>:
+          </p>
+          <ol class="steps-list">
+            <li>היכנסי ל-Dashboard ולחצי על <strong>Create app</strong>.</li>
+            <li>בשדה <strong>Redirect URIs</strong> הוסיפי בדיוק את הכתובת הזו:
+              <div class="copy-uri-row">
+                <code id="redirectUriDisplay">http://127.0.0.1:5173/callback</code>
+                <button id="copyRedirectBtn" class="btn btn-secondary btn-sm" type="button">העתק</button>
+              </div>
+            </li>
+            <li>סמני <strong>Web API</strong> ושמרי. העתיקי את ה-<strong>Client ID</strong> לכאן:</li>
+          </ol>
+
+          <div class="input-row">
+            <input id="spotifyClientIdInput" type="text" placeholder="הדביקי כאן Spotify Client ID..." dir="ltr" />
+            <button id="connectSpotifyBtn" class="btn btn-spotify" type="button">התחבר ל-Spotify</button>
+          </div>
+          <div id="disconnectWrap" class="hidden" style="margin-top: 10px;">
+            <button id="disconnectSpotifyBtn" class="btn btn-ghost" type="button">התנתק מהחשבון הנוכחי</button>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h3>2. מפתח Gemini API (אופציונלי – לניתוח תמונות ונושא חופשי)</h3>
+          <p class="modal-text">
+            נשמר מקומית בדפדפן שלך בלבד. מאפשר להעלות תמונה (כמו צילום מסך מאינסטגרם) או לכתוב בקשה חופשית ולקבל המלצות מדויקות.
+          </p>
+          <div class="input-row">
+            <input id="geminiKeyInput" type="password" placeholder="AIza..." dir="ltr" />
+            <button id="saveGeminiBtn" class="btn btn-secondary" type="button">שמור מפתח</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

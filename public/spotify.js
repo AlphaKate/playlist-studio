@@ -1,0 +1,257 @@
+const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
+const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
+const SPOTIFY_API_BASE = 'https://api.spotify.com/v1';
+
+const STORAGE_KEYS = {
+  clientId: 'ps_spotify_client_id',
+  verifier: 'ps_spotify_verifier',
+  accessToken: 'ps_spotify_access_token',
+  refreshToken: 'ps_spotify_refresh_token',
+  expiresAt: 'ps_spotify_expires_at',
+};
+
+export function getRedirectUri() {
+  const path = window.location.pathname.endsWith('/')
+    ? window.location.pathname
+    : `${window.location.pathname}/`;
+  return `${window.location.origin}${path}`;
+}
+
+export function getStoredClientId() {
+  return localStorage.getItem(STORAGE_KEYS.clientId) || '';
+}
+
+export function saveClientId(clientId) {
+  localStorage.setItem(STORAGE_KEYS.clientId, clientId.trim());
+}
+
+export function clearSpotifySession() {
+  localStorage.removeItem(STORAGE_KEYS.verifier);
+  localStorage.removeItem(STORAGE_KEYS.accessToken);
+  localStorage.removeItem(STORAGE_KEYS.refreshToken);
+  localStorage.removeItem(STORAGE_KEYS.expiresAt);
+}
+
+function generateRandomString(length) {
+  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const values = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(values, (x) => possible[x % possible.length]).join('');
+}
+
+async function sha256(plain) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(plain);
+  return crypto.subtle.digest('SHA-256', data);
+}
+
+function base64UrlEncode(buffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+export async function startSpotifyAuth(clientId) {
+  const trimmedId = clientId.trim();
+  if (!trimmedId) throw new Error('נא להזין Client ID תקין');
+  saveClientId(trimmedId);
+
+  const verifier = generateRandomString(64);
+  const challenge = base64UrlEncode(await sha256(verifier));
+  localStorage.setItem(STORAGE_KEYS.verifier, verifier);
+
+  const params = new URLSearchParams({
+    client_id: trimmedId,
+    response_type: 'code',
+    redirect_uri: getRedirectUri(),
+    code_challenge_method: 'S256',
+    code_challenge: challenge,
+    scope: 'playlist-modify-public playlist-modify-private user-read-private',
+  });
+
+  window.location.href = `${SPOTIFY_AUTH_URL}?${params.toString()}`;
+}
+
+export async function handleSpotifyCallbackIfPresent() {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('code');
+  const error = url.searchParams.get('error');
+
+  if (error) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    throw new Error(`התחברות ל-Spotify נדחתה: ${error}`);
+  }
+
+  if (!code) return false;
+
+  const clientId = getStoredClientId();
+  const verifier = localStorage.getItem(STORAGE_KEYS.verifier);
+  if (!clientId || !verifier) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    throw new Error('חסר Client ID או Code Verifier להשלמת ההתחברות');
+  }
+
+  const body = new URLSearchParams({
+    client_id: clientId,
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: getRedirectUri(),
+    code_verifier: verifier,
+  });
+
+  const res = await fetch(SPOTIFY_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+
+  const data = await res.json();
+  window.history.replaceState({}, document.title, window.location.pathname);
+
+  if (!res.ok) {
+    throw new Error(data.error_description || data.error || 'שגיאה בקבלת אסימון מ-Spotify');
+  }
+
+  storeTokens(data);
+  return true;
+}
+
+function storeTokens(data) {
+  localStorage.setItem(STORAGE_KEYS.accessToken, data.access_token);
+  if (data.refresh_token) {
+    localStorage.setItem(STORAGE_KEYS.refreshToken, data.refresh_token);
+  }
+  const expiresAt = Date.now() + (data.expires_in - 60) * 1000;
+  localStorage.setItem(STORAGE_KEYS.expiresAt, String(expiresAt));
+}
+
+async function getValidAccessToken() {
+  const token = localStorage.getItem(STORAGE_KEYS.accessToken);
+  const expiresAt = Number(localStorage.getItem(STORAGE_KEYS.expiresAt) || 0);
+
+  if (token && Date.now() < expiresAt) {
+    return token;
+  }
+
+  const refreshToken = localStorage.getItem(STORAGE_KEYS.refreshToken);
+  const clientId = getStoredClientId();
+  if (!refreshToken || !clientId) {
+    return null;
+  }
+
+  const body = new URLSearchParams({
+    client_id: clientId,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  });
+
+  const res = await fetch(SPOTIFY_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+
+  if (!res.ok) {
+    clearSpotifySession();
+    return null;
+  }
+
+  const data = await res.json();
+  storeTokens(data);
+  return data.access_token;
+}
+
+async function spotifyFetch(endpoint, options = {}) {
+  const token = await getValidAccessToken();
+  if (!token) throw new Error('לא מחובר ל-Spotify');
+
+  const res = await fetch(`${SPOTIFY_API_BASE}${endpoint}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+
+  if (res.status === 204) return null;
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Spotify API Error (${res.status})`);
+  }
+  return data;
+}
+
+export async function getCurrentUser() {
+  const token = await getValidAccessToken();
+  if (!token) return null;
+  try {
+    return await spotifyFetch('/me');
+  } catch {
+    return null;
+  }
+}
+
+export async function searchArtistTopTracks(artistName, limit = 1) {
+  const q = encodeURIComponent(artistName);
+  const searchRes = await spotifyFetch(`/search?q=${q}&type=artist&limit=1`);
+  const artist = searchRes?.artists?.items?.[0];
+  if (!artist) return [];
+
+  const topRes = await spotifyFetch(`/artists/${artist.id}/top-tracks`);
+  const tracks = topRes?.tracks || [];
+  return tracks.slice(0, limit).map(mapSpotifyTrack);
+}
+
+export async function searchSingleTrack(artist, title) {
+  const queryText = title ? `track:${title} artist:${artist}` : artist;
+  const q = encodeURIComponent(queryText);
+  let res = await spotifyFetch(`/search?q=${q}&type=track&limit=1`);
+  let item = res?.tracks?.items?.[0];
+
+  if (!item && title) {
+    const fallbackQ = encodeURIComponent(`${artist} ${title}`);
+    res = await spotifyFetch(`/search?q=${fallbackQ}&type=track&limit=1`);
+    item = res?.tracks?.items?.[0];
+  }
+
+  return item ? mapSpotifyTrack(item) : null;
+}
+
+export async function searchTracksByTopic(topic, limit = 10) {
+  const q = encodeURIComponent(topic);
+  const res = await spotifyFetch(`/search?q=${q}&type=track&limit=${Math.min(limit, 25)}`);
+  return (res?.tracks?.items || []).map(mapSpotifyTrack);
+}
+
+export async function createPlaylistWithTracks(name, description, trackUris) {
+  const user = await spotifyFetch('/me');
+  const playlist = await spotifyFetch(`/users/${user.id}/playlists`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: name || 'My Playlist',
+      description: description || 'Created with Playlist Studio',
+      public: false,
+    }),
+  });
+
+  for (let i = 0; i < trackUris.length; i += 100) {
+    const chunk = trackUris.slice(i, i + 100);
+    await spotifyFetch(`/playlists/${playlist.id}/tracks`, {
+      method: 'POST',
+      body: JSON.stringify({ uris: chunk }),
+    });
+  }
+
+  return playlist;
+}
+
+function mapSpotifyTrack(item) {
+  return {
+    artist: item.artists?.map((a) => a.name).join(', ') || 'Unknown Artist',
+    title: item.name,
+    uri: item.uri,
+    albumArt: item.album?.images?.[item.album.images.length - 1]?.url || '',
+    spotifyUrl: item.external_urls?.spotify || '',
+  };
+}
