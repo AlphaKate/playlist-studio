@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=5';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=6';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -77,6 +77,7 @@ export async function startSpotifyAuth(clientId) {
     code_challenge_method: 'S256',
     code_challenge: challenge,
     state: oauthState,
+    show_dialog: 'true',
     scope: 'playlist-modify-public playlist-modify-private user-read-private',
   });
 
@@ -206,7 +207,12 @@ async function spotifyFetch(endpoint, options = {}) {
     data = null;
   }
   if (!res.ok) {
-    throw new Error(`${data?.error?.message || res.statusText || 'Spotify API Error'} (${res.status} ${endpoint})`);
+    const err = new Error(
+      `${data?.error?.message || text.trim() || res.statusText || 'Spotify API Error'} (${res.status} ${endpoint})`
+    );
+    err.status = res.status;
+    err.endpoint = endpoint;
+    throw err;
   }
   return data;
 }
@@ -214,11 +220,7 @@ async function spotifyFetch(endpoint, options = {}) {
 export async function getCurrentUser() {
   const token = await getValidAccessToken();
   if (!token) return null;
-  try {
-    return await spotifyFetch('/me');
-  } catch {
-    return null;
-  }
+  return await spotifyFetch('/me');
 }
 
 export async function searchArtistTopTracks(artistName, limit = 1) {

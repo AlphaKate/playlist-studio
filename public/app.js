@@ -9,20 +9,20 @@ import {
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
-} from './spotify.js?v=5';
+} from './spotify.js?v=6';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=5';
-import { PRESETS, parseTextInput } from './presets.js?v=5';
+} from './ai.js?v=6';
+import { PRESETS, parseTextInput } from './presets.js?v=6';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=5';
+} from './privacy.js?v=6';
 
 const state = {
   tracks: [],
@@ -36,6 +36,9 @@ const els = {
   statusText: document.getElementById('spotifyStatusText'),
   quickConnectBtn: document.getElementById('quickConnectBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
+  authErrorBanner: document.getElementById('authErrorBanner'),
+  authErrorText: document.getElementById('authErrorText'),
+  closeAuthErrorBtn: document.getElementById('closeAuthErrorBtn'),
   closeSettingsBtn: document.getElementById('closeSettingsBtn'),
   settingsModal: document.getElementById('settingsModal'),
   redirectUriDisplay: document.getElementById('redirectUriDisplay'),
@@ -194,23 +197,57 @@ function loadPreset(presetId) {
   showToast(`נטען פלייליסט: ${preset.title}`);
 }
 
-async function refreshAuthStatus() {
-  const user = await getCurrentUser();
-  state.spotifyUser = user;
+function showAuthError(message) {
+  els.authErrorText.textContent = message;
+  els.authErrorBanner.classList.remove('hidden');
+}
 
-  if (user) {
-    els.statusPill.classList.remove('disconnected');
-    els.statusPill.classList.add('connected');
-    els.statusText.textContent = `מחובר: ${user.display_name || user.id}`;
-    els.quickConnectBtn.classList.add('hidden');
-    els.disconnectWrap.classList.remove('hidden');
-  } else {
+function hideAuthError() {
+  els.authErrorText.textContent = '';
+  els.authErrorBanner.classList.add('hidden');
+}
+
+async function refreshAuthStatus() {
+  let user = null;
+  try {
+    user = await getCurrentUser();
+  } catch (err) {
+    clearSpotifySession();
+    state.spotifyUser = null;
     els.statusPill.classList.remove('connected');
     els.statusPill.classList.add('disconnected');
     els.statusText.textContent = 'לא מחובר ל-Spotify';
     els.quickConnectBtn.classList.remove('hidden');
     els.disconnectWrap.classList.add('hidden');
+
+    if (err.status === 403) {
+      showAuthError(
+        `Spotify חסם את הגישה לחשבון (403). ודאו שכתובת האימייל המדויקת של חשבון ה-Spotify (כפי שמופיעה ב-spotify.com/account/overview) מופיעה ב-User Management ב-Spotify Developer Dashboard, ושבדפדפן בטלפון מחוברים לאותו חשבון בדיוק. פרטי שגיאה: ${err.message}`
+      );
+    } else {
+      showAuthError(`לא ניתן לאמת את החיבור ל-Spotify: ${err.message}`);
+    }
+    return false;
   }
+
+  state.spotifyUser = user;
+
+  if (user) {
+    hideAuthError();
+    els.statusPill.classList.remove('disconnected');
+    els.statusPill.classList.add('connected');
+    els.statusText.textContent = `מחובר: ${user.display_name || user.id}`;
+    els.quickConnectBtn.classList.add('hidden');
+    els.disconnectWrap.classList.remove('hidden');
+    return true;
+  }
+
+  els.statusPill.classList.remove('connected');
+  els.statusPill.classList.add('disconnected');
+  els.statusText.textContent = 'לא מחובר ל-Spotify';
+  els.quickConnectBtn.classList.remove('hidden');
+  els.disconnectWrap.classList.add('hidden');
+  return false;
 }
 
 async function handleParseList() {
@@ -529,6 +566,8 @@ function setupEventListeners() {
     }
   });
 
+  els.closeAuthErrorBtn.addEventListener('click', hideAuthError);
+
   els.openSettingsBtn.addEventListener('click', openSettingsModal);
   els.closeSettingsBtn.addEventListener('click', closeSettingsModal);
   els.settingsModal.addEventListener('click', (e) => {
@@ -614,16 +653,18 @@ async function init() {
   loadPreset('german-folk-metal');
   setupEventListeners();
 
+  let justAuthed = false;
   try {
-    const handled = await handleSpotifyCallbackIfPresent();
-    if (handled) {
-      showToast('התחברת ל-Spotify בהצלחה!');
-    }
+    justAuthed = await handleSpotifyCallbackIfPresent();
   } catch (err) {
+    showAuthError(err.message);
     showToast(err.message);
   }
 
-  await refreshAuthStatus();
+  const isConnected = await refreshAuthStatus();
+  if (justAuthed && isConnected) {
+    showToast('התחברת ל-Spotify בהצלחה!');
+  }
 }
 
 init();
