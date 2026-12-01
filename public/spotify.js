@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=8';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=9';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -306,10 +306,67 @@ export async function updatePlaylistDetails(playlistId, name, description) {
 
 function mapSpotifyTrack(item) {
   return {
+    itemType: 'track',
     artist: item.artists?.map((a) => a.name).join(', ') || 'Unknown Artist',
     title: item.name,
     uri: item.uri,
     albumArt: item.album?.images?.[item.album.images.length - 1]?.url || '',
     spotifyUrl: item.external_urls?.spotify || '',
   };
+}
+
+function mapSpotifyEpisode(item, fallbackShowName = '') {
+  const durationMins = item.duration_ms ? Math.round(item.duration_ms / 60000) : 0;
+  return {
+    itemType: 'episode',
+    artist: item.show?.name || fallbackShowName || 'פודקאסט',
+    title: item.name,
+    uri: item.uri,
+    albumArt:
+      item.images?.[item.images.length - 1]?.url ||
+      item.show?.images?.[item.show.images.length - 1]?.url ||
+      '',
+    spotifyUrl: item.external_urls?.spotify || '',
+    releaseDate: item.release_date || '',
+    durationMins,
+  };
+}
+
+export async function searchPodcastEpisodes(showName, episodeName, limit = 10) {
+  const capped = Math.min(Math.max(limit, 1), 10);
+  const show = (showName || '').trim();
+  const ep = (episodeName || '').trim();
+  if (!show && !ep) return [];
+
+  if (show && !ep) {
+    const showRes = await spotifyFetch(`/search?q=${encodeURIComponent(show)}&type=show&limit=3`);
+    const matchedShow = showRes?.shows?.items?.[0];
+    if (matchedShow) {
+      const epRes = await spotifyFetch(`/shows/${encodeURIComponent(matchedShow.id)}/episodes?limit=${capped}`);
+      const items = epRes?.items || [];
+      if (items.length > 0) {
+        return items.map((item) => mapSpotifyEpisode(item, matchedShow.name));
+      }
+    }
+  }
+
+  const query = [show, ep].filter(Boolean).join(' ');
+  const res = await spotifyFetch(`/search?q=${encodeURIComponent(query)}&type=episode&limit=${capped}`);
+  const items = res?.episodes?.items || [];
+
+  if (show && items.length > 1) {
+    const showLower = show.toLowerCase();
+    items.sort((a, b) => {
+      const aMatch = (a.show?.name || '').toLowerCase().includes(showLower) ? 1 : 0;
+      const bMatch = (b.show?.name || '').toLowerCase().includes(showLower) ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }
+
+  return items.slice(0, capped).map((item) => mapSpotifyEpisode(item, show));
+}
+
+export async function searchSingleEpisode(showName, episodeName) {
+  const results = await searchPodcastEpisodes(showName, episodeName, 1);
+  return results[0] || null;
 }

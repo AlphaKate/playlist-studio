@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -23,7 +23,7 @@
       <div>
         <div class="brand-title-row">
           <h1>Playlist Studio</h1>
-          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.8.0</span>
+          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.9.0</span>
         </div>
         <p class="subtitle">הפוך כל רשימה, נושא או תמונה לפלייליסט ב-Spotify</p>
       </div>
@@ -56,6 +56,7 @@
     <section class="panel input-panel">
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="list" role="tab" aria-selected="true">📝 רשימת אמנים / שירים</button>
+        <button class="tab" data-tab="podcasts" role="tab" aria-selected="false">🎙️ פודקאסטים</button>
         <button class="tab" data-tab="ai" role="tab" aria-selected="false">✨ נושא חופשי / תמונה</button>
         <button class="tab" data-tab="presets" role="tab" aria-selected="false">🔥 תבניות מוכנות</button>
       </div>
@@ -135,6 +136,33 @@
       <div id="tab-presets" class="tab-content">
         <p class="field-label">בחרי פלייליסט מוכן לטעינה מיידית ועריכה:</p>
         <div id="presetsGrid" class="presets-grid"></div>
+      </div>
+
+      <!-- Tab 4: Podcasts -->
+      <div id="tab-podcasts" class="tab-content">
+        <p class="field-label">חפשי פודקאסטים לפי שם הפודקאסט ושם הפרק (או רק אחד מהם):</p>
+        <div class="podcast-search-fields">
+          <div class="control-group">
+            <label for="podcastShowInput">שם הפודקאסט:</label>
+            <input id="podcastShowInput" type="text" placeholder="למשל: עושים היסטוריה, חיות כיס, Lex Fridman..." />
+          </div>
+          <div class="control-group">
+            <label for="podcastEpisodeInput">שם הפרק / נושא (אופציונלי):</label>
+            <input id="podcastEpisodeInput" type="text" placeholder="למשל: בינה מלאכותית, פרק 100..." />
+          </div>
+          <button id="searchPodcastsBtn" class="btn btn-primary" type="button">
+            🔍 חפש פרקים
+          </button>
+        </div>
+
+        <div id="podcastResultsHeader" class="podcast-results-header hidden">
+          <span id="podcastResultsCount">נמצאו 0 פרקים</span>
+          <button id="addAllEpisodesBtn" class="btn btn-secondary btn-sm" type="button">+ הוסף הכל לפלייליסט</button>
+        </div>
+
+        <div id="podcastResults" class="podcast-results">
+          <p class="hint">טיפ: הזנת שם פודקאסט בלבד תביא את הפרקים האחרונים שלו. נדרש חיבור ל-Spotify.</p>
+        </div>
       </div>
     </section>
 
@@ -326,6 +354,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </body>
 </html>

@@ -6,29 +6,32 @@ import {
   getStoredClientId,
   handleSpotifyCallbackIfPresent,
   searchArtistTopTracks,
+  searchPodcastEpisodes,
+  searchSingleEpisode,
   searchSingleTrack,
   searchTracksByTopic,
   startSpotifyAuth,
   updatePlaylistDetails,
-} from './spotify.js?v=8';
+} from './spotify.js?v=9';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=8';
-import { PRESETS, parseTextInput } from './presets.js?v=8';
+} from './ai.js?v=9';
+import { PRESETS, parseTextInput } from './presets.js?v=9';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=8';
+} from './privacy.js?v=9';
 
-const APP_VERSION = 'v1.8.0';
+const APP_VERSION = 'v1.9.0';
 
 const state = {
   tracks: [],
+  podcastResults: [],
   spotifyUser: null,
   lastCreatedPlaylistId: null,
   uploadedImageBase64: null,
@@ -82,6 +85,14 @@ const els = {
   generateAiBtn: document.getElementById('generateAiBtn'),
 
   presetsGrid: document.getElementById('presetsGrid'),
+
+  podcastShowInput: document.getElementById('podcastShowInput'),
+  podcastEpisodeInput: document.getElementById('podcastEpisodeInput'),
+  searchPodcastsBtn: document.getElementById('searchPodcastsBtn'),
+  podcastResultsHeader: document.getElementById('podcastResultsHeader'),
+  podcastResultsCount: document.getElementById('podcastResultsCount'),
+  addAllEpisodesBtn: document.getElementById('addAllEpisodesBtn'),
+  podcastResults: document.getElementById('podcastResults'),
 
   playlistTitle: document.getElementById('playlistTitle'),
   focusTitleBtn: document.getElementById('focusTitleBtn'),
@@ -157,14 +168,15 @@ function renderTracks() {
       const safeArt = sanitizeExternalUrl(track.albumArt, 'https://');
       const artHtml = safeArt
         ? `<img class="track-art" src="${escapeHtml(safeArt)}" alt="" />`
-        : `<div class="track-art">🎵</div>`;
+        : `<div class="track-art">${track.itemType === 'episode' ? '🎙️' : '🎵'}</div>`;
+      const typeBadge = track.itemType === 'episode' ? `<span class="episode-badge">🎙️ פודקאסט</span>` : '';
 
       return `
         <div class="track-row" data-index="${idx}">
           <span class="track-num">${idx + 1}</span>
           ${artHtml}
           <div class="track-info">
-            <div class="track-title">${escapeHtml(track.title || 'שיר מומלץ')}</div>
+            <div class="track-title">${typeBadge}${escapeHtml(track.title || 'שיר מומלץ')}</div>
             <div class="track-artist">${escapeHtml(track.artist)}</div>
           </div>
           <div class="track-actions">
@@ -364,6 +376,66 @@ async function handleGenerateAi() {
   }
 }
 
+function renderPodcastResults() {
+  if (state.podcastResults.length === 0) {
+    els.podcastResultsHeader.classList.add('hidden');
+    els.podcastResults.innerHTML = `<p class="hint">לא נמצאו פרקים תואמים. נסי שם פודקאסט או פרק אחר.</p>`;
+    return;
+  }
+
+  els.podcastResultsHeader.classList.remove('hidden');
+  els.podcastResultsCount.textContent = `נמצאו ${state.podcastResults.length} פרקים`;
+  els.podcastResults.innerHTML = state.podcastResults
+    .map((ep, idx) => {
+      const safeArt = sanitizeExternalUrl(ep.albumArt, 'https://');
+      const artHtml = safeArt
+        ? `<img class="track-art" src="${escapeHtml(safeArt)}" alt="" />`
+        : `<div class="track-art">🎙️</div>`;
+      const metaParts = [ep.releaseDate, ep.durationMins ? `${ep.durationMins} דק'` : ''].filter(Boolean).join(' · ');
+
+      return `
+        <div class="podcast-row">
+          ${artHtml}
+          <div class="track-info">
+            <div class="track-title">${escapeHtml(ep.title)}</div>
+            <div class="track-artist">${escapeHtml(ep.artist)}</div>
+            ${metaParts ? `<div class="podcast-meta-sub">${escapeHtml(metaParts)}</div>` : ''}
+          </div>
+          <button class="btn btn-secondary btn-sm add-episode-btn" type="button" data-index="${idx}">+ הוסף</button>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function handleSearchPodcasts() {
+  const showName = els.podcastShowInput.value.trim();
+  const episodeName = els.podcastEpisodeInput.value.trim();
+
+  if (!showName && !episodeName) {
+    showToast('הזיני שם פודקאסט או שם פרק לחיפוש');
+    return;
+  }
+
+  if (!state.spotifyUser) {
+    showToast('יש להתחבר ל-Spotify כדי לחפש פרקי פודקאסט');
+    openSettingsModal();
+    return;
+  }
+
+  els.searchPodcastsBtn.disabled = true;
+  els.searchPodcastsBtn.textContent = 'מחפש פרקים...';
+  try {
+    state.podcastResults = await searchPodcastEpisodes(showName, episodeName, 10);
+    renderPodcastResults();
+  } catch (err) {
+    showToast(`שגיאה בחיפוש פודקאסט: ${err.message}`);
+  } finally {
+    els.searchPodcastsBtn.disabled = false;
+    els.searchPodcastsBtn.textContent = '🔍 חפש פרקים';
+  }
+}
+
 async function handleCreateInSpotify() {
   if (!state.spotifyUser) {
     showToast('יש להתחבר ל-Spotify דרך ההגדרות תחילה');
@@ -387,7 +459,10 @@ async function handleCreateInSpotify() {
       if (track.uri) {
         uris.push(track.uri);
       } else {
-        const found = await searchSingleTrack(track.artist, track.title);
+        const found =
+          track.itemType === 'episode'
+            ? await searchSingleEpisode(track.artist, track.title)
+            : await searchSingleTrack(track.artist, track.title);
         if (found) {
           state.tracks[i] = found;
           uris.push(found.uri);
@@ -533,6 +608,29 @@ function setupEventListeners() {
 
   els.parseListBtn.addEventListener('click', handleParseList);
   els.generateAiBtn.addEventListener('click', handleGenerateAi);
+  els.searchPodcastsBtn.addEventListener('click', handleSearchPodcasts);
+  els.podcastShowInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSearchPodcasts();
+  });
+  els.podcastEpisodeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSearchPodcasts();
+  });
+  els.addAllEpisodesBtn.addEventListener('click', () => {
+    if (state.podcastResults.length === 0) return;
+    state.tracks.push(...state.podcastResults.map((ep) => ({ ...ep })));
+    renderTracks();
+    showToast(`נוספו ${state.podcastResults.length} פרקים לפלייליסט`);
+  });
+  els.podcastResults.addEventListener('click', (e) => {
+    const btn = e.target.closest('.add-episode-btn');
+    if (!btn) return;
+    const idx = Number(btn.dataset.index);
+    const ep = state.podcastResults[idx];
+    if (!ep) return;
+    state.tracks.push({ ...ep });
+    renderTracks();
+    showToast(`נוסף: ${ep.title}`);
+  });
   els.createSpotifyBtn.addEventListener('click', handleCreateInSpotify);
   els.updateSpotifyNameBtn.addEventListener('click', handleUpdateSpotifyName);
   els.focusTitleBtn.addEventListener('click', () => {
