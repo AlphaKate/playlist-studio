@@ -12,22 +12,22 @@ import {
   searchTracksByTopic,
   startSpotifyAuth,
   updatePlaylistDetails,
-} from './spotify.js?v=9';
+} from './spotify.js?v=10';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=9';
-import { PRESETS, parseTextInput } from './presets.js?v=9';
+} from './ai.js?v=10';
+import { PRESETS, parseTextInput } from './presets.js?v=10';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=9';
+} from './privacy.js?v=10';
 
-const APP_VERSION = 'v1.9.0';
+const APP_VERSION = 'v1.10.0';
 
 const state = {
   tracks: [],
@@ -86,6 +86,9 @@ const els = {
 
   presetsGrid: document.getElementById('presetsGrid'),
 
+  podcastListInput: document.getElementById('podcastListInput'),
+  episodesPerShow: document.getElementById('episodesPerShow'),
+  parsePodcastListBtn: document.getElementById('parsePodcastListBtn'),
   podcastShowInput: document.getElementById('podcastShowInput'),
   podcastEpisodeInput: document.getElementById('podcastEpisodeInput'),
   searchPodcastsBtn: document.getElementById('searchPodcastsBtn'),
@@ -432,7 +435,58 @@ async function handleSearchPodcasts() {
     showToast(`שגיאה בחיפוש פודקאסט: ${err.message}`);
   } finally {
     els.searchPodcastsBtn.disabled = false;
-    els.searchPodcastsBtn.textContent = '🔍 חפש פרקים';
+    els.searchPodcastsBtn.textContent = '🔍 חפש פרקים לבחירה';
+  }
+}
+
+async function handleParsePodcastList() {
+  const raw = els.podcastListInput.value.trim();
+  if (!raw) {
+    showToast('הדביקי רשימת פודקאסטים או פרקים קודם');
+    return;
+  }
+
+  const parsed = parseTextInput(raw);
+  const perShow = Number(els.episodesPerShow.value) || 1;
+  els.parsePodcastListBtn.disabled = true;
+  els.parsePodcastListBtn.textContent = 'מחפש פודקאסטים...';
+
+  try {
+    const newItems = [];
+    for (const item of parsed) {
+      if (item.type === 'track') {
+        if (state.spotifyUser) {
+          const found = await searchSingleEpisode(item.artist, item.title);
+          newItems.push(found || { itemType: 'episode', artist: item.artist, title: item.title });
+        } else {
+          newItems.push({ itemType: 'episode', artist: item.artist, title: item.title });
+        }
+      } else if (state.spotifyUser) {
+        const episodes = await searchPodcastEpisodes(item.artist, '', perShow);
+        if (episodes.length > 0) {
+          newItems.push(...episodes);
+        } else {
+          newItems.push({ itemType: 'episode', artist: item.artist, title: 'פרק אחרון (חיפוש ידני)' });
+        }
+      } else {
+        newItems.push({
+          itemType: 'episode',
+          artist: item.artist,
+          title: 'הפרק האחרון (חברי Spotify לשליפה אוטומטית)',
+        });
+      }
+    }
+
+    state.tracks = newItems;
+    state.lastCreatedPlaylistId = null;
+    els.createdResultBanner.classList.add('hidden');
+    renderTracks();
+    showToast(`נוספו ${newItems.length} פרקים לרשימה`);
+  } catch (err) {
+    showToast(`שגיאה בחיפוש פודקאסטים: ${err.message}`);
+  } finally {
+    els.parsePodcastListBtn.disabled = false;
+    els.parsePodcastListBtn.textContent = '🎙️ בנה פלייליסט פודקאסטים';
   }
 }
 
@@ -608,6 +662,7 @@ function setupEventListeners() {
 
   els.parseListBtn.addEventListener('click', handleParseList);
   els.generateAiBtn.addEventListener('click', handleGenerateAi);
+  els.parsePodcastListBtn.addEventListener('click', handleParsePodcastList);
   els.searchPodcastsBtn.addEventListener('click', handleSearchPodcasts);
   els.podcastShowInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleSearchPodcasts();

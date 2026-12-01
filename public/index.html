@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -23,7 +23,7 @@
       <div>
         <div class="brand-title-row">
           <h1>Playlist Studio</h1>
-          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.9.0</span>
+          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.10.0</span>
         </div>
         <p class="subtitle">הפוך כל רשימה, נושא או תמונה לפלייליסט ב-Spotify</p>
       </div>
@@ -140,7 +140,32 @@
 
       <!-- Tab 4: Podcasts -->
       <div id="tab-podcasts" class="tab-content">
-        <p class="field-label">חפשי פודקאסטים לפי שם הפודקאסט ושם הפרק (או רק אחד מהם):</p>
+        <label class="field-label" for="podcastListInput">
+          הדביקי רשימת פודקאסטים (שורה לכל פודקאסט) או פרק ספציפי בפורמט <code>שם פודקאסט - שם פרק</code>:
+        </label>
+        <textarea id="podcastListInput" rows="6" placeholder="לדוגמה:
+1. עושים היסטוריה
+2. חיות כיס - משבר הדיור
+3. Lex Fridman - Sam Altman
+4. Darknet Diaries"></textarea>
+
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="episodesPerShow">פרקים מכל פודקאסט (כשמוזן רק שם פודקאסט):</label>
+            <select id="episodesPerShow">
+              <option value="1" selected>1 (הפרק האחרון)</option>
+              <option value="2">2 פרקים אחרונים</option>
+              <option value="3">3 פרקים אחרונים</option>
+            </select>
+          </div>
+          <button id="parsePodcastListBtn" class="btn btn-primary" type="button">
+            🎙️ בנה פלייליסט פודקאסטים
+          </button>
+        </div>
+
+        <hr class="divider" />
+
+        <p class="field-label">או חפשי ובחרי פרקים ידנית:</p>
         <div class="podcast-search-fields">
           <div class="control-group">
             <label for="podcastShowInput">שם הפודקאסט:</label>
@@ -150,8 +175,8 @@
             <label for="podcastEpisodeInput">שם הפרק / נושא (אופציונלי):</label>
             <input id="podcastEpisodeInput" type="text" placeholder="למשל: בינה מלאכותית, פרק 100..." />
           </div>
-          <button id="searchPodcastsBtn" class="btn btn-primary" type="button">
-            🔍 חפש פרקים
+          <button id="searchPodcastsBtn" class="btn btn-secondary" type="button">
+            🔍 חפש פרקים לבחירה
           </button>
         </div>
 
@@ -161,7 +186,7 @@
         </div>
 
         <div id="podcastResults" class="podcast-results">
-          <p class="hint">טיפ: הזנת שם פודקאסט בלבד תביא את הפרקים האחרונים שלו. נדרש חיבור ל-Spotify.</p>
+          <p class="hint">טיפ: בהזנת שם פודקאסט בלבד המערכת תביא את הפרקים האחרונים שלו; בהזנת <code>פודקאסט - פרק</code> תחפש את הפרק הספציפי.</p>
         </div>
       </div>
     </section>
@@ -354,6 +379,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>

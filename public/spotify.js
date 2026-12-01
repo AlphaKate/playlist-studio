@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=9';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=10';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -351,16 +351,22 @@ export async function searchPodcastEpisodes(showName, episodeName, limit = 10) {
   }
 
   const query = [show, ep].filter(Boolean).join(' ');
-  const res = await spotifyFetch(`/search?q=${encodeURIComponent(query)}&type=episode&limit=${capped}`);
+  const searchLimit = show && ep ? 10 : capped;
+  const res = await spotifyFetch(`/search?q=${encodeURIComponent(query)}&type=episode&limit=${searchLimit}`);
   const items = res?.episodes?.items || [];
 
-  if (show && items.length > 1) {
+  if (items.length > 1 && (show || ep)) {
     const showLower = show.toLowerCase();
-    items.sort((a, b) => {
-      const aMatch = (a.show?.name || '').toLowerCase().includes(showLower) ? 1 : 0;
-      const bMatch = (b.show?.name || '').toLowerCase().includes(showLower) ? 1 : 0;
-      return bMatch - aMatch;
-    });
+    const epLower = ep.toLowerCase();
+    const score = (item) => {
+      let s = 0;
+      const itemShow = (item.show?.name || '').toLowerCase();
+      const itemName = (item.name || '').toLowerCase();
+      if (showLower && itemShow.includes(showLower)) s += 3;
+      if (epLower && itemName.includes(epLower)) s += 4;
+      return s;
+    };
+    items.sort((a, b) => score(b) - score(a));
   }
 
   return items.slice(0, capped).map((item) => mapSpotifyEpisode(item, show));
