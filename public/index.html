@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -23,7 +23,7 @@
       <div>
         <div class="brand-title-row">
           <h1>Playlist Studio</h1>
-          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.10.0</span>
+          <span id="appVersionBadge" class="version-badge" title="גרסת האפליקציה">v1.11.0</span>
         </div>
         <p class="subtitle">הפוך כל רשימה, נושא או תמונה לפלייליסט ב-Spotify</p>
       </div>
@@ -36,6 +36,9 @@
       </div>
       <button id="quickConnectBtn" class="btn btn-spotify btn-sm" type="button">
         התחבר ל-Spotify
+      </button>
+      <button id="openLogsBtn" class="btn btn-secondary btn-sm" type="button" title="לוגים והתראות">
+        📋 לוגים <span id="logCountBadge" class="log-badge hidden">0</span>
       </button>
       <button id="openSettingsBtn" class="btn btn-secondary" type="button">
         ⚙️ הגדרות
@@ -141,13 +144,12 @@
       <!-- Tab 4: Podcasts -->
       <div id="tab-podcasts" class="tab-content">
         <label class="field-label" for="podcastListInput">
-          הדביקי רשימת פודקאסטים (שורה לכל פודקאסט) או פרק ספציפי בפורמט <code>שם פודקאסט - שם פרק</code>:
+          הדביקי רשימת פודקאסטים (ניתן לכלול שם פודקאסט, עונה, מספר פרק, שם פרק ותיאור):
         </label>
         <textarea id="podcastListInput" rows="6" placeholder="לדוגמה:
 1. עושים היסטוריה
-2. חיות כיס - משבר הדיור
-3. Lex Fridman - Sam Altman
-4. Darknet Diaries"></textarea>
+2. חיות כיס - פרק 250 - משבר הדיור
+3. Darknet Diaries | עונה 1 | פרק 5 | The Beirut Bank Job | סיפור שוד בנק"></textarea>
 
         <div class="controls-row">
           <div class="control-group">
@@ -171,9 +173,23 @@
             <label for="podcastShowInput">שם הפודקאסט:</label>
             <input id="podcastShowInput" type="text" placeholder="למשל: עושים היסטוריה, חיות כיס, Lex Fridman..." />
           </div>
+          <div class="podcast-extra-fields">
+            <div class="control-group">
+              <label for="podcastSeasonInput">עונה (אופציונלי):</label>
+              <input id="podcastSeasonInput" type="text" placeholder="למשל: 2" />
+            </div>
+            <div class="control-group">
+              <label for="podcastEpisodeNumInput">מספר פרק (אופציונלי):</label>
+              <input id="podcastEpisodeNumInput" type="text" placeholder="למשל: 15" />
+            </div>
+          </div>
           <div class="control-group">
             <label for="podcastEpisodeInput">שם הפרק / נושא (אופציונלי):</label>
-            <input id="podcastEpisodeInput" type="text" placeholder="למשל: בינה מלאכותית, פרק 100..." />
+            <input id="podcastEpisodeInput" type="text" placeholder="למשל: בינה מלאכותית, משבר הדיור..." />
+          </div>
+          <div class="control-group">
+            <label for="podcastDescInput">תיאור / מילות מפתח (אופציונלי):</label>
+            <input id="podcastDescInput" type="text" placeholder="מילות מפתח מתוך תיאור הפרק..." />
           </div>
           <button id="searchPodcastsBtn" class="btn btn-secondary" type="button">
             🔍 חפש פרקים לבחירה
@@ -186,7 +202,7 @@
         </div>
 
         <div id="podcastResults" class="podcast-results">
-          <p class="hint">טיפ: בהזנת שם פודקאסט בלבד המערכת תביא את הפרקים האחרונים שלו; בהזנת <code>פודקאסט - פרק</code> תחפש את הפרק הספציפי.</p>
+          <p class="hint">טיפ: בהזנת שם פודקאסט בלבד המערכת תביא את הפרקים האחרונים שלו; הוספת עונה, מספר פרק, שם פרק או תיאור תדייק את החיפוש.</p>
         </div>
       </div>
     </section>
@@ -198,6 +214,7 @@
           <label class="playlist-field-label" for="playlistTitle">✏️ שם הפלייליסט</label>
           <div class="playlist-title-row">
             <input id="playlistTitle" class="playlist-title-input" type="text" value="German Folk Metal - Top 10" placeholder="הזיני שם לפלייליסט..." aria-label="שם הפלייליסט" />
+            <button id="suggestMetaBtn" class="btn btn-secondary btn-sm" type="button" title="הצע שם ותיאור אוטומטית לפי התוכן">✨ הצע שם</button>
             <button id="focusTitleBtn" class="btn btn-secondary btn-sm" type="button" title="ערוך שם פלייליסט">✏️ ערוך</button>
           </div>
           <input id="playlistDesc" class="playlist-desc-input" type="text" value="נוצר באמצעות Playlist Studio" placeholder="תיאור הפלייליסט (אופציונלי)..." aria-label="תיאור הפלייליסט" />
@@ -240,6 +257,23 @@
       </div>
     </section>
   </main>
+
+  <section id="logsPanel" class="panel logs-panel" aria-label="לוגים והתראות">
+    <div class="logs-header">
+      <div class="logs-title-group">
+        <h2>📋 לוגים והתראות</h2>
+        <span id="logsSummaryBadge" class="logs-summary-badge">0 הודעות</span>
+      </div>
+      <div class="logs-controls">
+        <button id="logFilterAll" class="btn btn-secondary btn-sm active-filter" type="button">הכל</button>
+        <button id="logFilterWarn" class="btn btn-secondary btn-sm" type="button">⚠️ התראות ותקלות</button>
+        <button id="clearLogsBtn" class="btn btn-ghost btn-sm" type="button">🗑️ נקה</button>
+      </div>
+    </div>
+    <div id="logsList" class="logs-list">
+      <p class="hint">כאן יופיעו התראות, פריטים שלא נמצאו, כפילויות שהוסרו ותקלות.</p>
+    </div>
+  </section>
 
   <footer class="site-footer">
     <div class="footer-links">
@@ -379,6 +413,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="./app.js?v=11"></script>
 </body>
 </html>

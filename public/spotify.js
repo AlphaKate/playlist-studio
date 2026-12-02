@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=10';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=11';
 
 const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -329,50 +329,205 @@ function mapSpotifyEpisode(item, fallbackShowName = '') {
     spotifyUrl: item.external_urls?.spotify || '',
     releaseDate: item.release_date || '',
     durationMins,
+    description: item.description || '',
   };
 }
 
-export async function searchPodcastEpisodes(showName, episodeName, limit = 10) {
-  const capped = Math.min(Math.max(limit, 1), 10);
-  const show = (showName || '').trim();
-  const ep = (episodeName || '').trim();
-  if (!show && !ep) return [];
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-  if (show && !ep) {
-    const showRes = await spotifyFetch(`/search?q=${encodeURIComponent(show)}&type=show&limit=3`);
-    const matchedShow = showRes?.shows?.items?.[0];
-    if (matchedShow) {
+function extractWords(text, minLen = 2) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= minLen);
+}
+
+function pickBestMatchingShow(shows, queryShow) {
+  if (!shows || shows.length === 0) return null;
+  const queryLower = queryShow.toLowerCase().trim();
+  const queryWords = extractWords(queryShow, 2);
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const s of shows) {
+    const nameLower = (s.name || '').toLowerCase();
+    let score = 0;
+    if (nameLower === queryLower) score = 10;
+    else if (nameLower.includes(queryLower) || queryLower.includes(nameLower)) score = 7;
+    else if (queryWords.length > 0) {
+      const matchedWords = queryWords.filter((w) => nameLower.includes(w)).length;
+      if (matchedWords / queryWords.length >= 0.5) {
+        score = 4 + (matchedWords / queryWords.length) * 2;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  }
+
+  return bestScore > 0 ? best : null;
+}
+
+export async function searchPodcastEpisodes(criteriaOrShow, maybeEpisode, limit = 10) {
+  const criteria =
+    typeof criteriaOrShow === 'object' && criteriaOrShow !== null
+      ? criteriaOrShow
+      : { show: criteriaOrShow, episodeTitle: maybeEpisode };
+
+  const effectiveLimit =
+    typeof criteriaOrShow === 'object' && criteriaOrShow !== null && typeof maybeEpisode === 'number'
+      ? maybeEpisode
+      : limit;
+  const capped = Math.min(Math.max(effectiveLimit, 1), 10);
+
+  const show = String(criteria.show || '').trim();
+  const season = String(criteria.season || '').trim();
+  const episodeNumber = String(criteria.episodeNumber || '').trim();
+  const episodeTitle = String(criteria.episodeTitle || '').trim();
+  const description = String(criteria.description || '').trim();
+
+  const hasSpecific = Boolean(season || episodeNumber || episodeTitle || description);
+  if (!show && !hasSpecific) return [];
+
+  let matchedShow = null;
+  if (show) {
+    const showRes = await spotifyFetch(`/search?q=${encodeURIComponent(show)}&type=show&limit=5`);
+    matchedShow = pickBestMatchingShow(showRes?.shows?.items || [], show);
+
+    if (!hasSpecific) {
+      if (!matchedShow) return [];
       const epRes = await spotifyFetch(`/shows/${encodeURIComponent(matchedShow.id)}/episodes?limit=${capped}`);
-      const items = epRes?.items || [];
-      if (items.length > 0) {
-        return items.map((item) => mapSpotifyEpisode(item, matchedShow.name));
+      return (epRes?.items || []).map((item) => mapSpotifyEpisode(item, matchedShow.name));
+    }
+  }
+
+  const candidateMap = new Map();
+  const addCandidate = (item, fromMatchedShow = false, showName = '') => {
+    if (!item?.uri) return;
+    const existing = candidateMap.get(item.uri);
+    if (existing) {
+      if (fromMatchedShow) {
+        existing._fromMatchedShow = true;
+        existing._showName = showName || existing._showName;
+      }
+      return;
+    }
+    candidateMap.set(item.uri, {
+      ...item,
+      _fromMatchedShow: fromMatchedShow,
+      _showName: item.show?.name || showName || '',
+    });
+  };
+
+  if (matchedShow) {
+    const showEpRes = await spotifyFetch(`/shows/${encodeURIComponent(matchedShow.id)}/episodes?limit=20`);
+    (showEpRes?.items || []).forEach((item) => addCandidate(item, true, matchedShow.name));
+  }
+
+  const descKeywords = extractWords(description, 3).slice(0, 4);
+  const focusedParts = [
+    show,
+    episodeTitle,
+    episodeNumber ? String(episodeNumber) : '',
+    season ? `season ${season}` : '',
+    ...descKeywords,
+  ].filter(Boolean);
+  const focusedQuery = focusedParts.join(' ').slice(0, 120).trim();
+
+  if (focusedQuery) {
+    const res = await spotifyFetch(`/search?q=${encodeURIComponent(focusedQuery)}&type=episode&limit=10`);
+    const searchItems = res?.episodes?.items || [];
+    searchItems.forEach((item) => addCandidate(item, false, ''));
+
+    if (searchItems.length < 3 && (episodeTitle || episodeNumber || description)) {
+      const simpleParts = [show, episodeTitle || description.slice(0, 60) || episodeNumber].filter(Boolean);
+      const simpleQuery = simpleParts.join(' ').trim();
+      if (simpleQuery && simpleQuery !== focusedQuery) {
+        const fallbackRes = await spotifyFetch(`/search?q=${encodeURIComponent(simpleQuery)}&type=episode&limit=10`);
+        (fallbackRes?.episodes?.items || []).forEach((item) => addCandidate(item, false, ''));
       }
     }
   }
 
-  const query = [show, ep].filter(Boolean).join(' ');
-  const searchLimit = show && ep ? 10 : capped;
-  const res = await spotifyFetch(`/search?q=${encodeURIComponent(query)}&type=episode&limit=${searchLimit}`);
-  const items = res?.episodes?.items || [];
+  const showLower = show.toLowerCase();
+  const showWords = extractWords(show, 2);
+  const epTitleLower = episodeTitle.toLowerCase();
+  const epTitleWords = extractWords(episodeTitle, 2);
+  const descWords = extractWords(description, 3);
+  const epNumRegex = episodeNumber ? new RegExp(`(?<!\\d)${escapeRegExp(episodeNumber)}(?!\\d)`) : null;
+  const seasonRegex = season
+    ? new RegExp(`(?:עונה|season|s)\\s*[:#-]?0*${escapeRegExp(season)}(?!\\d)`, 'i')
+    : null;
 
-  if (items.length > 1 && (show || ep)) {
-    const showLower = show.toLowerCase();
-    const epLower = ep.toLowerCase();
-    const score = (item) => {
-      let s = 0;
-      const itemShow = (item.show?.name || '').toLowerCase();
-      const itemName = (item.name || '').toLowerCase();
-      if (showLower && itemShow.includes(showLower)) s += 3;
-      if (epLower && itemName.includes(epLower)) s += 4;
-      return s;
-    };
-    items.sort((a, b) => score(b) - score(a));
+  const scored = [];
+  for (const cand of candidateMap.values()) {
+    const candShow = (cand._showName || '').toLowerCase();
+    const candName = (cand.name || '').toLowerCase();
+    const candDesc = (cand.description || '').toLowerCase();
+    const combinedText = `${candName} ${candDesc}`;
+
+    let showScore = 0;
+    if (show) {
+      if (cand._fromMatchedShow || (showLower && candShow.includes(showLower))) {
+        showScore = 6;
+      } else if (showWords.length > 0) {
+        const matched = showWords.filter((w) => candShow.includes(w) || candName.includes(w)).length;
+        if (matched / showWords.length >= 0.5) {
+          showScore = 3;
+        }
+      }
+    }
+
+    let epTitleScore = 0;
+    if (episodeTitle) {
+      if (candName.includes(epTitleLower)) {
+        epTitleScore = 8;
+      } else if (epTitleWords.length > 0) {
+        const nameRatio = epTitleWords.filter((w) => candName.includes(w)).length / epTitleWords.length;
+        const descRatio = epTitleWords.filter((w) => candDesc.includes(w)).length / epTitleWords.length;
+        if (nameRatio > 0) epTitleScore = Math.round(nameRatio * 6 * 10) / 10;
+        else if (descRatio > 0) epTitleScore = Math.round(descRatio * 3 * 10) / 10;
+      }
+    }
+
+    let epNumScore = 0;
+    if (epNumRegex) {
+      if (epNumRegex.test(candName)) epNumScore = 6;
+      else if (epNumRegex.test(candDesc)) epNumScore = 3;
+    }
+
+    let seasonScore = 0;
+    if (seasonRegex) {
+      if (seasonRegex.test(candName)) seasonScore = 4;
+      else if (seasonRegex.test(candDesc)) seasonScore = 2;
+    }
+
+    let descScore = 0;
+    if (descWords.length > 0) {
+      const descMatches = descWords.filter((w) => combinedText.includes(w)).length;
+      if (descMatches > 0) {
+        descScore = Math.round((descMatches / descWords.length) * 5 * 10) / 10;
+      }
+    }
+
+    const specificSignalMatched = epTitleScore > 0 || epNumScore > 0 || seasonScore > 0 || descScore > 0;
+    if (!specificSignalMatched) continue;
+    if (show && showScore === 0 && epTitleScore < 6 && epNumScore < 6) continue;
+
+    const totalScore = showScore + epTitleScore + epNumScore + seasonScore + descScore;
+    scored.push({ cand, totalScore });
   }
 
-  return items.slice(0, capped).map((item) => mapSpotifyEpisode(item, show));
+  scored.sort((a, b) => b.totalScore - a.totalScore);
+  return scored.slice(0, capped).map(({ cand }) => mapSpotifyEpisode(cand, cand._showName || show));
 }
 
-export async function searchSingleEpisode(showName, episodeName) {
-  const results = await searchPodcastEpisodes(showName, episodeName, 1);
+export async function searchSingleEpisode(criteriaOrShow, maybeEpisode) {
+  const results = await searchPodcastEpisodes(criteriaOrShow, maybeEpisode, 1);
   return results[0] || null;
 }

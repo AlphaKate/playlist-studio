@@ -12,26 +12,36 @@ import {
   searchTracksByTopic,
   startSpotifyAuth,
   updatePlaylistDetails,
-} from './spotify.js?v=10';
+} from './spotify.js?v=11';
 import {
   generatePlaylistWithGemini,
   getStoredGeminiKey,
   saveGeminiKey,
-} from './ai.js?v=10';
-import { PRESETS, parseTextInput } from './presets.js?v=10';
+  suggestPlaylistMetadataWithGemini,
+} from './ai.js?v=11';
+import {
+  PRESETS,
+  deduplicateItems,
+  isDuplicateItem,
+  parsePodcastListInput,
+  parseTextInput,
+  suggestPlaylistMetadata,
+} from './presets.js?v=11';
 import {
   getPlaylistPrivateDefault,
   getStorageMode,
   setPlaylistPrivateDefault,
   setStorageMode,
   wipeAllAppData,
-} from './privacy.js?v=10';
+} from './privacy.js?v=11';
 
-const APP_VERSION = 'v1.10.0';
+const APP_VERSION = 'v1.11.0';
 
 const state = {
   tracks: [],
   podcastResults: [],
+  logs: [],
+  logFilter: 'all',
   spotifyUser: null,
   lastCreatedPlaylistId: null,
   uploadedImageBase64: null,
@@ -43,6 +53,8 @@ const els = {
   statusPill: document.getElementById('spotifyStatusPill'),
   statusText: document.getElementById('spotifyStatusText'),
   quickConnectBtn: document.getElementById('quickConnectBtn'),
+  openLogsBtn: document.getElementById('openLogsBtn'),
+  logCountBadge: document.getElementById('logCountBadge'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   authErrorBanner: document.getElementById('authErrorBanner'),
   authErrorText: document.getElementById('authErrorText'),
@@ -90,7 +102,10 @@ const els = {
   episodesPerShow: document.getElementById('episodesPerShow'),
   parsePodcastListBtn: document.getElementById('parsePodcastListBtn'),
   podcastShowInput: document.getElementById('podcastShowInput'),
+  podcastSeasonInput: document.getElementById('podcastSeasonInput'),
+  podcastEpisodeNumInput: document.getElementById('podcastEpisodeNumInput'),
   podcastEpisodeInput: document.getElementById('podcastEpisodeInput'),
+  podcastDescInput: document.getElementById('podcastDescInput'),
   searchPodcastsBtn: document.getElementById('searchPodcastsBtn'),
   podcastResultsHeader: document.getElementById('podcastResultsHeader'),
   podcastResultsCount: document.getElementById('podcastResultsCount'),
@@ -98,6 +113,7 @@ const els = {
   podcastResults: document.getElementById('podcastResults'),
 
   playlistTitle: document.getElementById('playlistTitle'),
+  suggestMetaBtn: document.getElementById('suggestMetaBtn'),
   focusTitleBtn: document.getElementById('focusTitleBtn'),
   playlistDesc: document.getElementById('playlistDesc'),
   trackCountBadge: document.getElementById('trackCountBadge'),
@@ -113,6 +129,12 @@ const els = {
   createdResultBanner: document.getElementById('createdResultBanner'),
   updateSpotifyNameBtn: document.getElementById('updateSpotifyNameBtn'),
   createdPlaylistLink: document.getElementById('createdPlaylistLink'),
+  logsPanel: document.getElementById('logsPanel'),
+  logsSummaryBadge: document.getElementById('logsSummaryBadge'),
+  logFilterAll: document.getElementById('logFilterAll'),
+  logFilterWarn: document.getElementById('logFilterWarn'),
+  clearLogsBtn: document.getElementById('clearLogsBtn'),
+  logsList: document.getElementById('logsList'),
   toast: document.getElementById('toast'),
 };
 
@@ -148,6 +170,102 @@ function csvSafeCell(val) {
   const str = String(val ?? '');
   const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function formatTimeNow() {
+  const d = new Date();
+  return d.toLocaleTimeString('he-IL', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function renderLogs() {
+  const warnErrorCount = state.logs.filter((l) => l.level === 'warn' || l.level === 'error').length;
+  els.logsSummaryBadge.textContent = `${state.logs.length} הודעות`;
+
+  if (warnErrorCount > 0) {
+    els.logCountBadge.textContent = String(warnErrorCount);
+    els.logCountBadge.classList.remove('hidden');
+  } else {
+    els.logCountBadge.textContent = '0';
+    els.logCountBadge.classList.add('hidden');
+  }
+
+  const filtered =
+    state.logFilter === 'warn'
+      ? state.logs.filter((l) => l.level === 'warn' || l.level === 'error')
+      : state.logs;
+
+  if (filtered.length === 0) {
+    els.logsList.innerHTML = `<p class="hint">${
+      state.logFilter === 'warn'
+        ? 'אין כרגע התראות או תקלות.'
+        : 'כאן יופיעו התראות, פריטים שלא נמצאו, כפילויות שהוסרו ותקלות.'
+    }</p>`;
+    return;
+  }
+
+  const icons = { info: 'ℹ️', success: '✅', warn: '⚠️', error: '❌' };
+  els.logsList.innerHTML = filtered
+    .map(
+      (entry) => `
+      <div class="log-entry log-${escapeHtml(entry.level)}">
+        <div class="log-entry-main">
+          <div class="log-entry-msg">${icons[entry.level] || 'ℹ️'} ${escapeHtml(entry.message)}</div>
+          ${entry.details ? `<div class="log-details">${escapeHtml(entry.details)}</div>` : ''}
+        </div>
+        <span class="log-time">${escapeHtml(entry.time)}</span>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function addLog(level, message, details = '') {
+  state.logs.unshift({
+    time: formatTimeNow(),
+    level,
+    message,
+    details,
+  });
+  if (state.logs.length > 100) {
+    state.logs.length = 100;
+  }
+  renderLogs();
+}
+
+function applySuggestedMetadata(items) {
+  const suggestion = suggestPlaylistMetadata(items);
+  els.playlistTitle.value = suggestion.title;
+  els.playlistDesc.value = suggestion.description;
+  addLog('info', `הוצע שם אוטומטי לפלייליסט: "${suggestion.title}"`, suggestion.description);
+}
+
+async function handleSuggestMetadata() {
+  if (state.tracks.length === 0) {
+    showToast('הוסיפי שירים או פרקים קודם כדי להציע שם ותיאור');
+    return;
+  }
+
+  const hasGemini = Boolean(getStoredGeminiKey());
+  if (hasGemini) {
+    els.suggestMetaBtn.disabled = true;
+    els.suggestMetaBtn.textContent = 'מציע...';
+    try {
+      const res = await suggestPlaylistMetadataWithGemini(state.tracks);
+      if (res?.playlistTitle) els.playlistTitle.value = res.playlistTitle;
+      if (res?.playlistDescription) els.playlistDesc.value = res.playlistDescription;
+      addLog('success', `הוצע שם חכם (Gemini): "${els.playlistTitle.value}"`, els.playlistDesc.value);
+      showToast('שם ותיאור הפלייליסט עודכנו!');
+      return;
+    } catch (err) {
+      addLog('warn', 'הצעת שם עם Gemini נכשלה – הופעלה הצעה אוטומטית מקומית', err.message);
+    } finally {
+      els.suggestMetaBtn.disabled = false;
+      els.suggestMetaBtn.textContent = '✨ הצע שם';
+    }
+  }
+
+  applySuggestedMetadata(state.tracks);
+  showToast('הוצעו שם ותיאור לפי תוכן הפלייליסט!');
 }
 
 function renderTracks() {
@@ -244,11 +362,12 @@ async function refreshAuthStatus() {
     els.disconnectWrap.classList.add('hidden');
 
     if (err.status === 403) {
-      showAuthError(
-        `Spotify חסם את הגישה לחשבון (403). ודאו שכתובת האימייל המדויקת של חשבון ה-Spotify (כפי שמופיעה ב-spotify.com/account/overview) מופיעה ב-User Management ב-Spotify Developer Dashboard, ושבדפדפן בטלפון מחוברים לאותו חשבון בדיוק. פרטי שגיאה: ${err.message}`
-      );
+      const msg = `Spotify חסם את הגישה לחשבון (403). ודאו שכתובת האימייל המדויקת של חשבון ה-Spotify (כפי שמופיעה ב-spotify.com/account/overview) מופיעה ב-User Management ב-Spotify Developer Dashboard, ושבדפדפן בטלפון מחוברים לאותו חשבון בדיוק. פרטי שגיאה: ${err.message}`;
+      showAuthError(msg);
+      addLog('error', 'החיבור ל-Spotify נחסם (403)', err.message);
     } else {
       showAuthError(`לא ניתן לאמת את החיבור ל-Spotify: ${err.message}`);
+      addLog('error', 'שגיאה באימות החיבור ל-Spotify', err.message);
     }
     return false;
   }
@@ -262,6 +381,7 @@ async function refreshAuthStatus() {
     els.statusText.textContent = `מחובר: ${user.display_name || user.id}`;
     els.quickConnectBtn.classList.add('hidden');
     els.disconnectWrap.classList.remove('hidden');
+    addLog('success', `מחובר ל-Spotify בתור ${user.display_name || user.id}`);
     return true;
   }
 
@@ -287,11 +407,19 @@ async function handleParseList() {
 
   try {
     const newTracks = [];
+    const notFound = [];
+
     for (const item of parsed) {
       if (item.type === 'track') {
         if (state.spotifyUser) {
           const found = await searchSingleTrack(item.artist, item.title);
-          newTracks.push(found || { artist: item.artist, title: item.title });
+          if (found) {
+            newTracks.push(found);
+          } else {
+            const label = `${item.artist} - ${item.title}`;
+            notFound.push(label);
+            addLog('warn', `לא נמצא שיר ב-Spotify: ${label}`);
+          }
         } else {
           newTracks.push({ artist: item.artist, title: item.title });
         }
@@ -300,19 +428,36 @@ async function handleParseList() {
         if (topTracks.length > 0) {
           newTracks.push(...topTracks);
         } else {
-          newTracks.push({ artist: item.artist, title: 'Top Track (חיפוש ידני)' });
+          notFound.push(item.artist);
+          addLog('warn', `לא נמצא אמן או שירים ב-Spotify: ${item.artist}`);
         }
       } else {
         newTracks.push({ artist: item.artist, title: 'השיר המוביל (חברי Spotify לשליפה אוטומטית)' });
       }
     }
 
-    state.tracks = newTracks;
+    const { items: uniqueItems, removedCount } = deduplicateItems(newTracks);
+    if (removedCount > 0) {
+      addLog('info', `הוסרו ${removedCount} כפילויות מרשימת השירים`);
+    }
+
+    state.tracks = uniqueItems;
     state.lastCreatedPlaylistId = null;
     els.createdResultBanner.classList.add('hidden');
+    if (uniqueItems.length > 0) {
+      applySuggestedMetadata(uniqueItems);
+    }
     renderTracks();
-    showToast(`נוספו ${newTracks.length} שירים לרשימה`);
+
+    if (notFound.length > 0) {
+      addLog('warn', `${notFound.length} סעיפים מהרשימה לא נמצאו`, notFound.join(' | '));
+      showToast(`נוספו ${uniqueItems.length} שירים (${notFound.length} לא נמצאו – ראי פירוט בלוגים)`);
+    } else {
+      addLog('success', `נבנתה רשימה של ${uniqueItems.length} שירים`);
+      showToast(`נוספו ${uniqueItems.length} שירים לרשימה`);
+    }
   } catch (err) {
+    addLog('error', 'שגיאה בבניית רשימת השירים', err.message);
     showToast(`שגיאה: ${err.message}`);
   } finally {
     els.parseListBtn.disabled = false;
@@ -346,32 +491,46 @@ async function handleGenerateAi() {
       if (result.playlistDescription) els.playlistDesc.value = result.playlistDescription;
 
       const resolved = [];
+      const notFound = [];
       for (const item of result.tracks || []) {
         if (state.spotifyUser) {
           const match = await searchSingleTrack(item.artist, item.title);
-          resolved.push(match || item);
+          if (match) resolved.push(match);
+          else {
+            notFound.push(`${item.artist} - ${item.title}`);
+            resolved.push(item);
+          }
         } else {
           resolved.push(item);
         }
       }
-      state.tracks = resolved;
+      const { items: uniqueItems, removedCount } = deduplicateItems(resolved);
+      if (removedCount > 0) addLog('info', `הוסרו ${removedCount} כפילויות מתוצאות ה-AI`);
+      if (notFound.length > 0) addLog('warn', `${notFound.length} שירים מהמלצת AI לא נמצאו בחיפוש הראשוני`, notFound.join(' | '));
+      state.tracks = uniqueItems;
       state.lastCreatedPlaylistId = null;
       els.createdResultBanner.classList.add('hidden');
       renderTracks();
-      showToast(`נוצר פלייליסט עם ${resolved.length} שירים!`);
+      addLog('success', `נוצר פלייליסט חכם עם ${uniqueItems.length} שירים`);
+      showToast(`נוצר פלייליסט עם ${uniqueItems.length} שירים!`);
     } else if (state.spotifyUser && topic) {
       const tracks = await searchTracksByTopic(topic, trackCount);
-      els.playlistTitle.value = topic;
-      state.tracks = tracks;
+      const { items: uniqueItems, removedCount } = deduplicateItems(tracks);
+      if (removedCount > 0) addLog('info', `הוסרו ${removedCount} כפילויות מחיפוש הנושא`);
+      state.tracks = uniqueItems;
       state.lastCreatedPlaylistId = null;
       els.createdResultBanner.classList.add('hidden');
+      if (uniqueItems.length > 0) applySuggestedMetadata(uniqueItems);
+      else els.playlistTitle.value = topic;
       renderTracks();
-      showToast(`נמצאו ${tracks.length} שירים ב-Spotify`);
+      addLog('success', `נמצאו ${uniqueItems.length} שירים לנושא "${topic}"`);
+      showToast(`נמצאו ${uniqueItems.length} שירים ב-Spotify`);
     } else {
       showToast('לניתוח תמונה/נושא חופשי הגדירי מפתח Gemini בהגדרות, או התחברי ל-Spotify');
       openSettingsModal();
     }
   } catch (err) {
+    addLog('error', 'שגיאה ביצירת פלייליסט חכם', err.message);
     showToast(`שגיאה: ${err.message}`);
   } finally {
     els.generateAiBtn.disabled = false;
@@ -412,11 +571,16 @@ function renderPodcastResults() {
 }
 
 async function handleSearchPodcasts() {
-  const showName = els.podcastShowInput.value.trim();
-  const episodeName = els.podcastEpisodeInput.value.trim();
+  const criteria = {
+    show: els.podcastShowInput.value.trim(),
+    season: els.podcastSeasonInput.value.trim(),
+    episodeNumber: els.podcastEpisodeNumInput.value.trim(),
+    episodeTitle: els.podcastEpisodeInput.value.trim(),
+    description: els.podcastDescInput.value.trim(),
+  };
 
-  if (!showName && !episodeName) {
-    showToast('הזיני שם פודקאסט או שם פרק לחיפוש');
+  if (!criteria.show && !criteria.season && !criteria.episodeNumber && !criteria.episodeTitle && !criteria.description) {
+    showToast('הזיני לפחות פרט אחד לחיפוש (שם פודקאסט, פרק, עונה או תיאור)');
     return;
   }
 
@@ -429,9 +593,25 @@ async function handleSearchPodcasts() {
   els.searchPodcastsBtn.disabled = true;
   els.searchPodcastsBtn.textContent = 'מחפש פרקים...';
   try {
-    state.podcastResults = await searchPodcastEpisodes(showName, episodeName, 10);
+    state.podcastResults = await searchPodcastEpisodes(criteria, 10);
     renderPodcastResults();
+    const summary = [
+      criteria.show && `פודקאסט: ${criteria.show}`,
+      criteria.season && `עונה: ${criteria.season}`,
+      criteria.episodeNumber && `פרק: ${criteria.episodeNumber}`,
+      criteria.episodeTitle && `שם: ${criteria.episodeTitle}`,
+      criteria.description && `תיאור: ${criteria.description}`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    if (state.podcastResults.length === 0) {
+      addLog('warn', 'לא נמצאו פרקי פודקאסט בחיפוש הידני', summary);
+      showToast('לא נמצאו פרקים תואמים (פרטים בלוגים)');
+    } else {
+      addLog('info', `נמצאו ${state.podcastResults.length} פרקי פודקאסט בחיפוש`, summary);
+    }
   } catch (err) {
+    addLog('error', 'שגיאה בחיפוש פודקאסט', err.message);
     showToast(`שגיאה בחיפוש פודקאסט: ${err.message}`);
   } finally {
     els.searchPodcastsBtn.disabled = false;
@@ -446,43 +626,73 @@ async function handleParsePodcastList() {
     return;
   }
 
-  const parsed = parseTextInput(raw);
+  const parsed = parsePodcastListInput(raw);
   const perShow = Number(els.episodesPerShow.value) || 1;
   els.parsePodcastListBtn.disabled = true;
   els.parsePodcastListBtn.textContent = 'מחפש פודקאסטים...';
 
   try {
     const newItems = [];
-    for (const item of parsed) {
-      if (item.type === 'track') {
-        if (state.spotifyUser) {
-          const found = await searchSingleEpisode(item.artist, item.title);
-          newItems.push(found || { itemType: 'episode', artist: item.artist, title: item.title });
+    const notFound = [];
+
+    if (!state.spotifyUser) {
+      addLog('info', 'מצב לא מחובר: נוספו רשומות פודקאסט במצב לא מקוון. חברי Spotify לשליפה אוטומטית.');
+    }
+
+    for (const entry of parsed) {
+      if (state.spotifyUser) {
+        if (entry.hasSpecificEpisode) {
+          const found = await searchSingleEpisode(entry);
+          if (found) {
+            newItems.push(found);
+          } else {
+            notFound.push(`שורה ${entry.lineNumber}: ${entry.rawLine}`);
+            addLog('warn', `פודקאסט/פרק לא נמצא (שורה ${entry.lineNumber})`, entry.rawLine);
+          }
         } else {
-          newItems.push({ itemType: 'episode', artist: item.artist, title: item.title });
-        }
-      } else if (state.spotifyUser) {
-        const episodes = await searchPodcastEpisodes(item.artist, '', perShow);
-        if (episodes.length > 0) {
-          newItems.push(...episodes);
-        } else {
-          newItems.push({ itemType: 'episode', artist: item.artist, title: 'פרק אחרון (חיפוש ידני)' });
+          const episodes = await searchPodcastEpisodes(entry, perShow);
+          if (episodes.length > 0) {
+            newItems.push(...episodes);
+          } else {
+            notFound.push(`שורה ${entry.lineNumber}: ${entry.rawLine}`);
+            addLog('warn', `פודקאסט לא נמצא (שורה ${entry.lineNumber})`, entry.rawLine);
+          }
         }
       } else {
+        const offlineTitle =
+          entry.episodeTitle ||
+          (entry.episodeNumber ? `פרק ${entry.episodeNumber}` : 'הפרק האחרון (חברי Spotify לשליפה אוטומטית)');
         newItems.push({
           itemType: 'episode',
-          artist: item.artist,
-          title: 'הפרק האחרון (חברי Spotify לשליפה אוטומטית)',
+          artist: entry.show || 'פודקאסט',
+          title: offlineTitle,
+          searchCriteria: entry,
         });
       }
     }
 
-    state.tracks = newItems;
+    const { items: uniqueItems, removedCount } = deduplicateItems(newItems);
+    if (removedCount > 0) {
+      addLog('info', `הוסרו ${removedCount} כפילויות מרשימת הפודקאסטים`);
+    }
+
+    state.tracks = uniqueItems;
     state.lastCreatedPlaylistId = null;
     els.createdResultBanner.classList.add('hidden');
+    if (uniqueItems.length > 0) {
+      applySuggestedMetadata(uniqueItems);
+    }
     renderTracks();
-    showToast(`נוספו ${newItems.length} פרקים לרשימה`);
+
+    if (notFound.length > 0) {
+      addLog('warn', `${notFound.length} סעיפי פודקאסט לא נמצאו`, notFound.join(' | '));
+      showToast(`נמצאו ${uniqueItems.length} פרקים (${notFound.length} סעיפים לא נמצאו – ראי לוגים)`);
+    } else {
+      addLog('success', `נוספו ${uniqueItems.length} פרקי פודקאסט לפלייליסט`);
+      showToast(`נוספו ${uniqueItems.length} פרקים לרשימה`);
+    }
   } catch (err) {
+    addLog('error', 'שגיאה בחיפוש רשימת פודקאסטים', err.message);
     showToast(`שגיאה בחיפוש פודקאסטים: ${err.message}`);
   } finally {
     els.parsePodcastListBtn.disabled = false;
@@ -508,26 +718,49 @@ async function handleCreateInSpotify() {
 
   try {
     const uris = [];
+    const seenUris = new Set();
+    let skippedDuplicates = 0;
+
     for (let i = 0; i < state.tracks.length; i++) {
       const track = state.tracks[i];
       if (track.uri) {
+        if (seenUris.has(track.uri)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        seenUris.add(track.uri);
         uris.push(track.uri);
       } else {
         const found =
           track.itemType === 'episode'
-            ? await searchSingleEpisode(track.artist, track.title)
+            ? await searchSingleEpisode(
+                track.searchCriteria || { show: track.artist, episodeTitle: track.title }
+              )
             : await searchSingleTrack(track.artist, track.title);
         if (found) {
           state.tracks[i] = found;
+          if (seenUris.has(found.uri)) {
+            skippedDuplicates += 1;
+            continue;
+          }
+          seenUris.add(found.uri);
           uris.push(found.uri);
+        } else {
+          addLog('warn', `לא נמצא ב-Spotify ולכן דולג: ${track.artist} - ${track.title}`);
         }
       }
+    }
+
+    const { items: uniqueTracks, removedCount } = deduplicateItems(state.tracks);
+    state.tracks = uniqueTracks;
+    if (skippedDuplicates > 0 || removedCount > 0) {
+      addLog('info', `סוננו ${Math.max(skippedDuplicates, removedCount)} כפילויות לפני השליחה ל-Spotify`);
     }
 
     renderTracks();
 
     if (uris.length === 0) {
-      throw new Error('לא נמצאו שירים תואמים ב-Spotify');
+      throw new Error('לא נמצאו שירים או פרקים תואמים ב-Spotify');
     }
 
     const playlist = await createPlaylistWithTracks(
@@ -545,8 +778,10 @@ async function handleCreateInSpotify() {
     state.lastCreatedPlaylistId = playlist.id;
     els.createdPlaylistLink.href = url;
     els.createdResultBanner.classList.remove('hidden');
+    addLog('success', `הפלייליסט "${playlist.name}" נוצר ב-Spotify עם ${uris.length} פריטים`, url);
     showToast(`הפלייליסט "${playlist.name}" נוצר בהצלחה!`);
   } catch (err) {
+    addLog('error', 'שגיאה ביצירת הפלייליסט ב-Spotify', err.message);
     showToast(`שגיאה ביצירת הפלייליסט: ${err.message}`);
   } finally {
     els.createSpotifyBtn.disabled = false;
@@ -667,14 +902,39 @@ function setupEventListeners() {
   els.podcastShowInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleSearchPodcasts();
   });
+  els.podcastSeasonInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSearchPodcasts();
+  });
+  els.podcastEpisodeNumInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSearchPodcasts();
+  });
   els.podcastEpisodeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSearchPodcasts();
+  });
+  els.podcastDescInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleSearchPodcasts();
   });
   els.addAllEpisodesBtn.addEventListener('click', () => {
     if (state.podcastResults.length === 0) return;
-    state.tracks.push(...state.podcastResults.map((ep) => ({ ...ep })));
+    let added = 0;
+    let skipped = 0;
+    for (const ep of state.podcastResults) {
+      if (isDuplicateItem(state.tracks, ep)) {
+        skipped += 1;
+      } else {
+        state.tracks.push({ ...ep });
+        added += 1;
+      }
+    }
     renderTracks();
-    showToast(`נוספו ${state.podcastResults.length} פרקים לפלייליסט`);
+    if (skipped > 0) {
+      addLog('info', `דולגו ${skipped} פרקים כפולים שכבר הופיעו בפלייליסט`);
+    }
+    showToast(
+      skipped > 0
+        ? `נוספו ${added} פרקים (${skipped} כפילויות דולגו)`
+        : `נוספו ${added} פרקים לפלייליסט`
+    );
   });
   els.podcastResults.addEventListener('click', (e) => {
     const btn = e.target.closest('.add-episode-btn');
@@ -682,12 +942,18 @@ function setupEventListeners() {
     const idx = Number(btn.dataset.index);
     const ep = state.podcastResults[idx];
     if (!ep) return;
+    if (isDuplicateItem(state.tracks, ep)) {
+      addLog('info', `דולגה הוספה כפולה: ${ep.title}`);
+      showToast('הפרק כבר קיים בפלייליסט');
+      return;
+    }
     state.tracks.push({ ...ep });
     renderTracks();
     showToast(`נוסף: ${ep.title}`);
   });
   els.createSpotifyBtn.addEventListener('click', handleCreateInSpotify);
   els.updateSpotifyNameBtn.addEventListener('click', handleUpdateSpotifyName);
+  els.suggestMetaBtn.addEventListener('click', handleSuggestMetadata);
   els.focusTitleBtn.addEventListener('click', () => {
     els.playlistTitle.focus();
     els.playlistTitle.select();
@@ -700,7 +966,13 @@ function setupEventListeners() {
       showToast('נא להזין אמן ושם שיר');
       return;
     }
-    state.tracks.push({ artist, title });
+    const candidate = { itemType: 'track', artist, title };
+    if (isDuplicateItem(state.tracks, candidate)) {
+      addLog('info', `דולגה הוספה כפולה: ${artist} - ${title}`);
+      showToast('הפריט כבר קיים בפלייליסט');
+      return;
+    }
+    state.tracks.push(candidate);
     els.customArtistInput.value = '';
     els.customSongInput.value = '';
     renderTracks();
@@ -773,6 +1045,30 @@ function setupEventListeners() {
   });
 
   els.closeAuthErrorBtn.addEventListener('click', hideAuthError);
+
+  els.openLogsBtn.addEventListener('click', () => {
+    els.logsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  els.logFilterAll.addEventListener('click', () => {
+    state.logFilter = 'all';
+    els.logFilterAll.classList.add('active-filter');
+    els.logFilterWarn.classList.remove('active-filter');
+    renderLogs();
+  });
+
+  els.logFilterWarn.addEventListener('click', () => {
+    state.logFilter = 'warn';
+    els.logFilterWarn.classList.add('active-filter');
+    els.logFilterAll.classList.remove('active-filter');
+    renderLogs();
+  });
+
+  els.clearLogsBtn.addEventListener('click', () => {
+    state.logs = [];
+    renderLogs();
+    showToast('הלוגים נוקו');
+  });
 
   els.openSettingsBtn.addEventListener('click', openSettingsModal);
   els.closeSettingsBtn.addEventListener('click', closeSettingsModal);
@@ -858,6 +1154,7 @@ async function init() {
   els.appVersionBadge.textContent = APP_VERSION;
   renderPresets();
   loadPreset('german-folk-metal');
+  renderLogs();
   setupEventListeners();
 
   let justAuthed = false;
@@ -865,6 +1162,7 @@ async function init() {
     justAuthed = await handleSpotifyCallbackIfPresent();
   } catch (err) {
     showAuthError(err.message);
+    addLog('error', 'כשל באימות OAuth מ-Spotify', err.message);
     showToast(err.message);
   }
 

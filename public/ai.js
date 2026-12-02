@@ -1,4 +1,4 @@
-import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=10';
+import { readSecretKey, removeSecretKey, writeSecretKey } from './privacy.js?v=11';
 
 const GEMINI_KEY_STORAGE = 'ps_gemini_api_key';
 
@@ -64,6 +64,57 @@ Return ONLY valid JSON matching this schema:
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error?.message || 'שגיאה בקריאה ל-Gemini API');
+  }
+
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) {
+    throw new Error('לא התקבלה תשובה תקינה מ-Gemini');
+  }
+
+  return JSON.parse(rawText);
+}
+
+export async function suggestPlaylistMetadataWithGemini(items) {
+  const apiKey = getStoredGeminiKey();
+  if (!apiKey) {
+    throw new Error('לא הוגדר מפתח Gemini API');
+  }
+
+  const compactItems = (items || [])
+    .slice(0, 25)
+    .map((it) => `[${it.itemType === 'episode' ? 'podcast' : 'track'}] ${it.artist || ''} - ${it.title || ''}`)
+    .join('\n');
+
+  const prompt = `
+Suggest a concise, catchy playlist title and a 1-sentence description based on these items.
+Write in Hebrew (or match the dominant language of the items if mostly English).
+
+Items:
+${compactItems}
+
+Return ONLY valid JSON:
+{
+  "playlistTitle": "...",
+  "playlistDescription": "..."
+}
+`.trim();
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.6,
+      },
+    }),
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || 'שגיאה בהצעת שם עם Gemini API');
   }
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
